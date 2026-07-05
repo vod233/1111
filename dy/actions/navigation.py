@@ -251,6 +251,27 @@ class ApplyFiltersAction(BaseAction):
 
 class EnterFirstVideoAction(BaseAction):
     """进入第一个全屏视频"""
+    # 抖音广告视频页常见标识文案（出现任意一个即判定为广告页，需返回跳过）
+    _AD_PAGE_MARKERS = (
+        "广告", "查看详情", "下载应用", "立即下载",
+        "了解更多", "去应用商店", "下载游戏", "立即安装",
+    )
+
+    def _is_ad_video_page(self):
+        """检测当前是否进入了广告视频页。
+
+        抖音广告视频与正常视频 UI 一致（都有 SHARE/COMMENT 按钮），
+        但会多出"广告""查看详情""立即下载"等标识，需主动检测避免
+        在广告视频里跑完整套互动（点赞/评论/私信全打在广告上）。
+        """
+        for marker in self._AD_PAGE_MARKERS:
+            try:
+                if self.d(text=marker).exists(timeout=0.2):
+                    return True
+            except Exception:
+                continue
+        return False
+
     def execute(self):
         logger.info("正在定位第一个视频...")
         start_wait = time.time()
@@ -262,13 +283,31 @@ class EnterFirstVideoAction(BaseAction):
                     logger.info(f"识别到视频文案: {text[:20]}...")
                     node.click()
                     self.human_sleep('normal')
+                    # 广告视频页检测：进入广告页立即返回，避免后续误互动
+                    if self._is_ad_video_page():
+                        logger.warning("进入的是广告视频，返回跳过")
+                        try:
+                            self.d.press("back")
+                            self.human_sleep('fast')
+                        except Exception:
+                            pass
+                        return False
                     return True
             self.human_sleep('fast')
-                
+
         logger.warning("未找到特征文案，尝试点击默认视频位置")
         w, h = self.d.window_size()
         self.human_click(int(w * 0.3), int(h * 0.4), jitter_range=15)
         self.human_sleep('normal')
+        # 坐标兜底点击后同样要做广告页检测
+        if self._is_ad_video_page():
+            logger.warning("坐标兜底进入的是广告视频，返回跳过")
+            try:
+                self.d.press("back")
+                self.human_sleep('fast')
+            except Exception:
+                pass
+            return False
         return len(self.d.xpath(L.SHARE_BTN_DYNAMIC).all()) > 0 or len(self.d.xpath(L.COMMENT_BTN_DYNAMIC).all()) > 0
 
 class SwipeNextVideoAction(BaseAction):

@@ -983,7 +983,16 @@ class TikTokTaskFlow:
         if sort_mode not in ('latest', 'most_liked'):
             sort_mode = 'latest'
         if not self.runner.run_action(ApplyFiltersAction, sort_mode=sort_mode):
-            logger.warning("筛选未成功应用，继续使用当前搜索结果")
+            # 筛选失败的常见原因是坐标点击落到了搜索结果顶部的广告位，
+            # 直接继续会让后续 EnterFirstVideoAction 在广告页找视频，链式误触。
+            # 此处先重置回搜索页再重试一次，仍失败才使用默认排序。
+            logger.warning("筛选未成功应用，重置后重试一次（避免链式误触广告）")
+            self.runner.run_action(ResetToSearchAction)
+            if self.runner.run_action(EnterSearchAction, keyword):
+                if not self.runner.run_action(ApplyFiltersAction, sort_mode=sort_mode):
+                    logger.warning("筛选二次失败，使用默认排序继续")
+            else:
+                logger.warning("重试搜索失败，使用默认排序继续")
         self._report(current_action=f"正在根据【{sort_mode}】精确洗量过滤...", executed_action="应用筛选条件")
 
         # 3. 进入第一个视频

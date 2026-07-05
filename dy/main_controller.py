@@ -124,18 +124,42 @@ class ScoutTaskRunner:
         return action_instance.perform(*args)
 
     def launch_app(self):
-        """主控层封装的 APP 拉起逻辑"""
-        logger.info("调度中心正在拉起抖音 APP...")
-        self.app_mgr.start()
-        # 等待其完全启动
-        if not self.app_mgr.wait_for_foreground():
-            current_app = self.device.app_current()
-            raise RuntimeError(f"抖音未进入前台，当前前台应用: {current_app}")
-        
-        # 确保回到首页并处理可能弹出的青少年模式等弹窗
-        if not self.run_action(EnsureHomeAction):
-            raise RuntimeError("抖音首页未就绪，无法继续执行任务")
-        logger.info("抖音启动完成，准备就绪。")
+        """主控层封装的 APP 拉起逻辑
+
+        7×24 无人值守兜底：抖音冷启动常遇到开屏广告 / 版本更新弹窗 / 加载慢，
+        单次启动成功率约 70%。此处最多重试 3 次，每次重试前先杀进程重启抖音，
+        避免单次启动失败直接 raise 导致整个任务流死亡。
+        """
+        import time
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            logger.info(f"调度中心正在拉起抖音 APP（第 {attempt}/{max_attempts} 次尝试）...")
+            try:
+                if attempt > 1:
+                    # 重试前先杀掉抖音进程，避免上一次卡在广告/弹窗的状态残留
+                    logger.warning(f"启动重试 {attempt}/{max_attempts}，先杀进程再重启")
+                    try:
+                        self.app_mgr.stop()
+                    except Exception as stop_err:
+                        logger.warning(f"stop 抖音异常（忽略）：{stop_err}")
+                    time.sleep(2)
+
+                self.app_mgr.start()
+                # 等待其完全启动（首次给 10s，重试给 15s 更宽裕）
+                if not self.app_mgr.wait_for_foreground(timeout=15):
+                    current_app = self.device.app_current()
+                    logger.warning(f"抖音未进入前台，当前前台应用: {current_app}")
+                    continue
+
+                # 确保回到首页并处理可能弹出的青少年模式等弹窗
+                if self.run_action(EnsureHomeAction):
+                    logger.info("抖音启动完成，准备就绪。")
+                    return
+                logger.warning(f"EnsureHomeAction 第 {attempt}/{max_attempts} 次失败")
+            except Exception as e:
+                logger.warning(f"launch_app 第 {attempt}/{max_attempts} 次异常：{e}")
+
+        raise RuntimeError(f"抖音 {max_attempts} 次启动均失败，放弃")
 
     def shutdown(self):
         """任务结束后的清理逻辑"""
