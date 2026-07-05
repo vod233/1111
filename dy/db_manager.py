@@ -186,6 +186,42 @@ class SQLiteDBManager:
             logger.error(f"更新视频互动状态 [{action_type}] 失败: {e}")
             return False
 
+    def increment_lead_sent(self, video_id, intent_comment="", lead_reply=""):
+        """模式3 专用：累加 lead_sent 计数 + 写入意向评论/楼中楼回复文本。
+
+        语义区别于 update_interaction('lead_pm')：
+            - update_interaction 只能置 1，不能累加；模式3 一个视频可能
+              发送多条楼中楼回复，必须用累加语义。
+            - 同时把命中的意向评论文本与回复话术写入 intent_comment /
+              lead_reply 字段，供 GUI 看板"今日详细操作记录"展示。
+
+        :param video_id: 视频 ID
+        :param intent_comment: 命中的意向评论文本（覆盖写入，展示最后一条）
+        :param lead_reply: 回复话术文本（覆盖写入，展示最后一条）
+        :return: True 表示至少有一行被更新
+        """
+        table_name = self._ensure_table()
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                set_clauses = ["lead_sent = COALESCE(lead_sent, 0) + 1"]
+                params: list = []
+                if intent_comment:
+                    set_clauses.append("intent_comment = ?")
+                    params.append(intent_comment)
+                if lead_reply:
+                    set_clauses.append("lead_reply = ?")
+                    params.append(lead_reply)
+                params.append(video_id)
+                sql = (f"UPDATE {table_name} SET "
+                       f"{', '.join(set_clauses)} WHERE video_id = ?")
+                cursor.execute(sql, tuple(params))
+                conn.commit()
+                return cursor.rowcount > 0
+        except Exception as e:
+            logger.error(f"累加楼中楼回复计数失败 [video={video_id}]: {e}")
+            return False
+
     def update_video_detail(self, video_id, **fields):
         """
         更新视频的执行过程详细字段。

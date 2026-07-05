@@ -21,7 +21,8 @@ from .actions.locators import TikTokLocators as L
 from .ai_reply_agent import DYReplyAgent
 from .db_manager import DBManager
 from .anti_detection import AntiDetectionEngine, BehaviorRandomizer, HumanSleep
-from mode3.task_flow import Mode3TaskFlow
+# 模式3：自定义评论截流（独立文件夹存放，复用模式2 上游链路）
+from mode3 import Mode3Handler
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +148,9 @@ class TikTokTaskFlow:
 
     def _selected_feature_chain_enabled(self):
         """当前是否启用了会连续改变页面状态的功能链路。"""
+        # business_mode=3 隐含启用了完整的评论区互动链路
+        if self.config.get('interaction', {}).get('business_mode') == 3:
+            return True
         keys = (
             "enable_like",
             "enable_author_follow",
@@ -593,109 +597,77 @@ class TikTokTaskFlow:
         # 确保评论区已关闭并恢复到视频页
         self._recover_to_video_page("评论区截流-最终恢复", max_back=4)
 
-    def _pipeline_custom_comment(self, video_id, video_title, video_started_at):
-        """模式3：自定义评论截流 — 自定义主评论 + 意向关键词识别 + 自定义楼中楼回复
-        
-        流程：
-        1. 打开评论区（复用模式2逻辑）
-        2. 发送自定义主评论（从配置列表中随机选择）
-        3. 识别意向客户（根据配置的关键词列表匹配评论）
-        4. 发送自定义楼中楼回复（从配置列表中随机选择）
-        """
-        if self._video_processing_timed_out(video_started_at):
-            logger.warning("视频处理超时，跳过自定义评论截流")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": "跳过(超时)"})
-            return
-        
-        # 检查模式3配置是否完整
-        mode3_comments = self.config.get('interaction', {}).get('mode3_comments', [])
-        mode3_intent_keywords = self.config.get('interaction', {}).get('mode3_intent_keywords', [])
-        mode3_replies = self.config.get('interaction', {}).get('mode3_replies', [])
-        
-        if not mode3_comments:
-            logger.warning("模式3：未配置自定义主评论，跳过")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": "跳过(未配置主评论)"})
-            return
-        
-        if not mode3_intent_keywords:
-            logger.warning("模式3：未配置意向关键词，跳过")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": "跳过(未配置意向关键词)"})
-            return
-        
-        if not mode3_replies:
-            logger.warning("模式3：未配置自定义楼中楼回复，跳过")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": "跳过(未配置楼中楼回复)"})
-            return
-        
-        # 检查防风控限额
-        if not self.anti.can_do('comment'):
-            logger.info("限额决策: 跳过自定义评论截流")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": "跳过(评论限额)"})
-            return
-        
-        # 使用 Mode3TaskFlow 执行模式3流程
-        try:
-            mode3_flow = Mode3TaskFlow(
-                task_runner=self,
-                config=self.config,
-                db_manager=self.db,
-                anti_detection_engine=self.anti
-            )
-            
-            self._report(current_action="执行自定义评论截流")
-            result = mode3_flow.execute(video_id, video_title, video_started_at)
-            
-            # 记录执行结果
-            if result['main_comment_sent']:
-                self._report(executed_action="发布自定义主评论")
-                self.db.update_video_detail(video_id, action_event={
-                    "t": _now_str(), 
-                    "phase": "B.3", 
-                    "msg": f"主评论已发布: {result.get('reply_text', '')[:30]}"
-                })
-            
-            if result['intent_found']:
-                self.db.update_video_detail(video_id, action_event={
-                    "t": _now_str(),
-                    "phase": "B.4",
-                    "msg": f"发现意向评论: {result['intent_comment_text'][:30]}"
-                })
-            
-            if result['reply_sent']:
-                self._report(executed_action="发布自定义楼中楼回复")
-                self.db.update_video_detail(video_id, action_event={
-                    "t": _now_str(),
-                    "phase": "B.4",
-                    "msg": f"楼中楼回复已发送: {result['reply_text'][:30]}"
-                })
-            
-            if not result['main_comment_sent'] and not result['reply_sent']:
-                self.db.update_video_detail(video_id, action_event={
-                    "t": _now_str(),
-                    "phase": "B.3",
-                    "msg": "自定义评论截流未成功"
-                })
-        
-        except Exception as exc:
-            logger.error(f"模式3执行异常: {exc}", exc_info=True)
-            self.db.update_video_detail(video_id, action_event={
-                "t": _now_str(),
-                "phase": "B.3",
-                "msg": f"模式3执行异常: {str(exc)[:50]}"
-            })
-        
-        # 恢复到视频页
-        self._recover_to_video_page("自定义评论截流-最终恢复", max_back=4)
-
     def _recover_after_pipeline(self, mode, reason):
         """按模式语义恢复页面状态。失败则重置并重进视频流。"""
-        mode_label = {1: "作者私信流", 2: "评论区截流", 3: "自定义评论截流"}.get(mode, f"模式{mode}")
+        mode_label = {1: "作者私信流", 2: "评论区截流",
+                      3: "自定义评论截流"}.get(mode, f"模式{mode}")
         logger.info(f"恢复页面[{mode_label}]：{reason}")
         recovered = self._recover_to_video_page(f"{mode_label}-{reason}", max_back=5)
         if not recovered:
             logger.warning(f"{mode_label} 恢复失败，重置并重进视频流")
             self._reset_and_reenter_video_flow(f"{mode_label}-恢复失败")
         return recovered
+
+    def _pipeline_mode3_custom_comment(self, video_id, video_title, video_started_at):
+        """模式3：自定义评论截流 — 复用模式2 上游链路 + 自定义主评论 +
+        意向客户识别 + 自定义楼中楼回复。
+
+        完整链路委托给 Mode3Handler.execute：
+            1. 复用 OpenCommentSectionAction 打开评论区（模式2 成熟链路）
+            2. 随机抽取一条自定义主评论发送
+            3. 滚动审查大循环（关键词命中 + processed_user_ids 去重 + max_intent_count 熔断）
+            4. 关闭评论区面板（无损回弹至视频页）
+        返回后由 _video_loop 触发 SwipeNextVideoAction 完成下滑切换，
+        重置模式三的单片状态（handler 内部已重置 processed_user_ids）。
+        """
+        if self._video_processing_timed_out(video_started_at):
+            logger.warning("视频处理超时，跳过模式3 自定义评论截流")
+            self.db.update_video_detail(video_id, action_event={
+                "t": _now_str(), "phase": "M3.0", "msg": "跳过(超时)"
+            })
+            return
+
+        # 显式启用模式3：business_mode=3 时隐含启用视频评论 + 评论区截流
+        business_mode = self.config.get('interaction', {}).get('business_mode')
+        if business_mode == 3:
+            logger.info("business_mode=3 隐含启用自定义评论截流链路")
+
+        # 执行前必须确认在视频页
+        self._check_stop()
+        if not self._recover_to_video_page("模式3-执行前"):
+            logger.warning("模式3 执行前无法确认视频页，跳过")
+            self.db.update_video_detail(video_id, action_event={
+                "t": _now_str(), "phase": "M3.0", "msg": "跳过(不在视频页)"
+            })
+            return
+
+        # 委托给 Mode3Handler 执行完整链路
+        handler = Mode3Handler(task_flow=self)
+        try:
+            result = handler.execute(
+                video_id=video_id,
+                video_title=video_title,
+                video_started_at=video_started_at,
+            )
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            logger.error(f"模式3 执行异常: {exc}")
+            result = {
+                "main_comment_sent": False,
+                "floor_reply_sent": 0,
+                "intent_users": 0,
+                "recovered": False,
+            }
+
+        # 记录执行结果到 DB（汇总）
+        floor_count = int(result.get("floor_reply_sent", 0))
+        intent_count = int(result.get("intent_users", 0))
+        main_sent = bool(result.get("main_comment_sent", False))
+        if floor_count > 0:
+            # 楼中楼回复已逐条 update_interaction('comment')，此处仅做汇总日志
+            logger.info(f"模式3 汇总：主评={'成功' if main_sent else '失败'}"
+                        f"，楼中楼回复 ×{floor_count}，意向客户 ×{intent_count}")
 
     def _run_comment_lead_safely(self, video_title, keyword, enable_lead_pm=False, video_started_at=None, already_open=False):
         """评论区截流 + 楼中楼私信评论者（B.4 + B.5）。
@@ -756,6 +728,8 @@ class TikTokTaskFlow:
                 deadline_ts=deadline_ts,  # FIX: 评论区扫描/楼中楼发送纳入单视频时间预算
                 enable_lead_pm=enable_lead_pm,  # 传递私信启用状态，供内联私信使用
             )
+            # 注入重连回调，使硬超时保底机制生效
+            action_instance._reconnect_callback = self.runner.reconnect_device
             action_instance.perform()
             # 读取意向评论节点信息
             lead_comment_node = getattr(action_instance, 'lead_comment_node', None)
@@ -798,6 +772,8 @@ class TikTokTaskFlow:
                     check_stop_callback=self._check_stop,  # FIX: 停止指令可即时打断 B.5
                     deadline_ts=deadline_ts,               # FIX: B.5 纳入单视频时间预算
                 )
+                # 注入重连回调，使硬超时保底机制生效
+                pm_action._reconnect_callback = self.runner.reconnect_device
                 pm_executed = True  # FIX-02: 标记 B.5 已执行
                 try:
                     pm_result = pm_action.perform()
@@ -1170,8 +1146,9 @@ class TikTokTaskFlow:
                         self._pipeline_comment_ecosystem(video_id, video_title, video_started_at)
                         pipeline_ok = self._recover_after_pipeline(2, "评论区截流结束")
                     elif mode == 3:
-                        # 自定义评论截流：自定义主评论 + 意向识别 + 自定义楼中楼回复
-                        self._pipeline_custom_comment(video_id, video_title, video_started_at)
+                        # 模式3：自定义评论截流（自定义主评论 + 意向识别 + 自定义楼中楼回复）
+                        # 上游"搜索→视频"链路由 _video_loop 复用，handler 仅接管评论区内的逻辑
+                        self._pipeline_mode3_custom_comment(video_id, video_title, video_started_at)
                         pipeline_ok = self._recover_after_pipeline(3, "自定义评论截流结束")
                     else:
                         logger.info("模式0：仅执行全局点赞，无额外互动")

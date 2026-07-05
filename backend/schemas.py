@@ -40,21 +40,61 @@ class AppConfig(BaseModel):
         if isinstance(value, (list, tuple)):
             return [str(k).strip() for k in value if str(k).strip()]
         return [str(value)]
+
+    @field_validator("mode3_main_comments", "mode3_keywords", "mode3_reply_pool",
+                     mode="before")
+    @classmethod
+    def _coerce_mode3_text_pools(cls, value):
+        """模式3 的三个多行文本框字段：前端以 list 形式提交，但兼容字符串
+        （多行字符串按 \\n 切分；单行字符串视为单元素）。"""
+        if value is None or value == "":
+            return []
+        if isinstance(value, str):
+            return [line.strip() for line in value.splitlines() if line.strip()]
+        if isinstance(value, (list, tuple)):
+            return [str(line).strip() for line in value if str(line).strip()]
+        return [str(value)]
+
+    @field_validator("mode3_max_intent_count", mode="before")
+    @classmethod
+    def _coerce_mode3_max_intent_count(cls, value):
+        """单行输入框可能传成字符串，统一转 int；非法值降级为默认 100。"""
+        if value is None or value == "":
+            return 100
+        try:
+            v = int(str(value).strip())
+            return v if v > 0 else 100
+        except (TypeError, ValueError):
+            return 100
+
+    @field_validator("mode3_review_timeout_seconds", mode="before")
+    @classmethod
+    def _coerce_mode3_review_timeout_seconds(cls, value):
+        """模式3 审查阶段超时秒数：兼容字符串输入；非法值降级为默认 300。"""
+        if value is None or value == "":
+            return 300
+        try:
+            v = int(str(value).strip())
+            return v if v > 0 else 300
+        except (TypeError, ValueError):
+            return 300
     enable_like: bool = True
     enable_author_follow: bool = True
     enable_video_comment: bool = True
     enable_comment_lead: bool = True
     enable_comment_lead_pm: bool = True
-    business_mode: int = 2  # 1=作者私信流, 2=评论区截流, 3=自定义评论截流
-    # 模式3专属配置
-    mode3_comments: List[str] = []  # 自定义主评论列表
-    mode3_intent_keywords: List[str] = []  # 意向关键词列表
-    mode3_replies: List[str] = []  # 自定义楼中楼回复列表
+    business_mode: int = 2  # 1=作者私信流, 2=评论区截流
     min_followers_threshold: float = 0
     enable_private_message: bool = True
     pm_followers_threshold: float = 1
     pm_message_list: List[str] = []
     lead_pm_message_list: List[str] = []
+    # === 模式3：自定义评论截流（自定义主评论 + 意向识别 + 自定义楼中楼回复） ===
+    mode3_main_comments: List[str] = []      # 自定义主评论池（执行时随机抽取一条）
+    mode3_keywords: List[str] = []           # 意向关键词池（包含匹配）
+    mode3_reply_pool: List[str] = []         # 楼中楼回复池（执行时随机抽取一条）
+    mode3_max_intent_count: int = 100         # 单视频意向识别评论总数上限（扫描多少条评论）
+    mode3_review_timeout_seconds: int = 300   # 单视频滚动审查阶段超时秒数（独立预算，从滚动审查开始起算）
     # 夜间静默时段总开关：开启后 23:00-07:00 启动任务会等待到早晨，关闭后任意时段可直接启动
     night_mode_enabled: bool = True
     # 概率决策（防风控）总开关：关闭时每个视频都执行所有已开启功能；开启后按概率随机执行部分互动

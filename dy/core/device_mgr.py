@@ -92,7 +92,7 @@ class DeviceManager:
         if not self.u2_device:
             logging.error("设备未连接或引擎未挂载，无法检查健康状态。")
             return False
-            
+
         try:
             # 通过获取屏幕状态验证设备通讯通道
             screen_on = self.u2_device.info.get('screenOn')
@@ -102,11 +102,64 @@ class DeviceManager:
             logging.error(f"心跳检查失败，设备 {self.serial} 通讯通道可能已断开: {e}")
             return False
 
+    def _try_kill_u2_agent(self):
+        """尝试杀掉设备上的 uiautomator2 test 服务，强制重建 socket。
+        uiautomator2 卡死通常源于 atx-agent 通道阻塞，杀掉后重连可恢复。
+        """
+        if not self.serial:
+            return
+        try:
+            import adbutils
+            dev = adbutils.adb.device(serial=self.serial)
+            # 停止 uiautomator2 测试服务（包名固定）
+            for pkg in ("com.github.uiautomator", "com.github.uiautomator.test"):
+                try:
+                    dev.shell(f"am force-stop {pkg}")
+                except Exception as e:
+                    logging.debug(f"force-stop {pkg} 失败: {e}")
+            logging.info(f"已强制停止设备 {self.serial} 上的 uiautomator2 服务")
+        except Exception as e:
+            logging.warning(f"杀 uiautomator2 agent 失败: {e}")
+
+    def reconnect(self, max_retry=3):
+        """重连设备：先杀旧 agent，再重新挂载 uiautomator2。
+
+        用于 Action 硬超时或通讯通道异常后的恢复。
+        重连成功后 self.u2_device 会指向新的 u2 实例，
+        调用方（ScoutControllerHybrid / ScoutTaskRunner）需同步更新引用。
+        返回新的 u2_device 或 None。
+        """
+        for attempt in range(1, max_retry + 1):
+            logging.warning(f"设备重连第 {attempt}/{max_retry} 次尝试...")
+            self._try_kill_u2_agent()
+            try:
+                # 间隔 2s 等 agent 端口释放
+                import time as _t
+                _t.sleep(2)
+                self.u2_device = locked_u2_connect(self.serial)
+                # 验证通道
+                _ = self.u2_device.info
+                logging.info(f"✅ 设备 {self.serial} 重连成功")
+                return self.u2_device
+            except Exception as e:
+                logging.error(f"第 {attempt} 次重连失败: {e}")
+                self.u2_device = None
+        logging.error(f"❌ 设备 {self.serial} 连续 {max_retry} 次重连均失败，需要人工介入")
+        return None
+
+
 class ScoutControllerHybrid:
     def __init__(self, serial=None):
         self.device_mgr = DeviceManager(serial=serial)
         # 连接成功后，返回的 u2_device 对象被赋给 self.d
         self.d = self.device_mgr.connect()
-        
+
     def check_status(self):
         return self.device_mgr.check_health()
+
+    def reconnect(self, max_retry=3):
+        """重连设备，更新 self.d 引用。返回新的 u2_device 或 None。"""
+        new_d = self.device_mgr.reconnect(max_retry=max_retry)
+        if new_d is not None:
+            self.d = new_d
+        return new_d

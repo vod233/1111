@@ -1,10 +1,11 @@
 """AI员工功能自主选择页：勾选 AI 员工执行任务时启用的功能。"""
-from PySide6.QtWidgets import QHBoxLayout
+from PySide6.QtGui import QIntValidator
+from PySide6.QtWidgets import QHBoxLayout, QLabel
 
 from .common import (
     BasePage, api_get, ApiWorker,
     make_card_frame, make_primary_btn, make_checkbox, make_radio_group,
-    make_text_edit, make_field_label, c,
+    make_text_edit, make_line_edit, make_field_label, c, font,
 )
 
 
@@ -55,49 +56,19 @@ class FunctionsPage(BasePage):
             ],
             default=2,
         )
+        # 为每个 radio 设置 objectName 以便外部定位（rb_mode_1 / rb_mode_2 / rb_mode_3）
+        for rb in self._mode_radios:
+            val = rb.property("value")
+            rb.setObjectName(f"rb_mode_{val}")
         mode_layout.addWidget(self._mode_group_box)
         self.content_layout.addWidget(mode_card)
 
-        # 模式3专属配置卡片（默认隐藏，选中模式3时显示）
-        self._mode3_cards = []
-
-        # 3.1.2 自定义主评论配置
-        mode3_comment_card, mode3_comment_layout = make_card_frame("自定义主评论配置（模式3专属）")
-        mode3_comment_layout.addWidget(make_field_label("每行一条评论，执行时随机选取一条发送："))
-        self._mode3_comments_edit = make_text_edit(
-            placeholder="这个产品真的太好用了！\n强烈推荐给大家\n我已经回购三次了"
-        )
-        self._mode3_comments_edit.setMinimumHeight(100)
-        mode3_comment_layout.addWidget(self._mode3_comments_edit)
-        self._mode3_cards.append(mode3_comment_card)
-        self.content_layout.addWidget(mode3_comment_card)
-
-        # 3.1.3 意向关键词配置
-        mode3_keyword_card, mode3_keyword_layout = make_card_frame("意向关键词配置（模式3专属）")
-        mode3_keyword_layout.addWidget(make_field_label("每行一个关键词，评论包含任一关键词即判定为意向客户："))
-        self._mode3_keywords_edit = make_text_edit(
-            placeholder="怎么买\n多少钱\n求链接\n哪里买"
-        )
-        self._mode3_keywords_edit.setMinimumHeight(100)
-        mode3_keyword_layout.addWidget(self._mode3_keywords_edit)
-        self._mode3_cards.append(mode3_keyword_card)
-        self.content_layout.addWidget(mode3_keyword_card)
-
-        # 3.1.4 自定义楼中楼回复配置
-        mode3_reply_card, mode3_reply_layout = make_card_frame("自定义楼中楼回复配置（模式3专属）")
-        mode3_reply_layout.addWidget(make_field_label("每行一条回复，执行时随机选取一条发送："))
-        self._mode3_replies_edit = make_text_edit(
-            placeholder="私信我发你链接\n已私，注意查收\n看我主页置顶"
-        )
-        self._mode3_replies_edit.setMinimumHeight(100)
-        mode3_reply_layout.addWidget(self._mode3_replies_edit)
-        self._mode3_cards.append(mode3_reply_card)
-        self.content_layout.addWidget(mode3_reply_card)
-
-        # 连接单选按钮信号，控制模式3卡片的显示/隐藏
-        self._mode_btn_group.buttonClicked.connect(self._on_mode_changed)
-        # 初始化时隐藏模式3卡片
-        self._update_mode3_cards_visibility(2)
+        # ===== 模式3 专属配置卡片（默认隐藏，切换到模式3 时显示） =====
+        self._build_mode3_card()
+        # 联动显示逻辑：监听 radio 切换
+        self._mode_btn_group.buttonToggled.connect(self._on_mode_toggled)
+        # 初始隐藏模式3 卡片（默认模式2）
+        self._apply_mode_visibility(2)
 
         # 保存按钮
         btn_row = QHBoxLayout()
@@ -108,16 +79,108 @@ class FunctionsPage(BasePage):
         btn_row.addStretch(1)
         self.content_layout.addLayout(btn_row)
 
-    def _on_mode_changed(self, btn):
-        """单选按钮切换时更新模式3卡片的可见性。"""
-        mode_val = btn.property("value")
-        self._update_mode3_cards_visibility(mode_val)
+    def _build_mode3_card(self):
+        """构建模式3 专属配置卡片（4 个核心控件）。"""
+        self.mode3_card, mode3_layout = make_card_frame("模式3 专属配置：自定义评论截流")
 
-    def _update_mode3_cards_visibility(self, mode_val):
-        """根据当前模式更新模式3专属卡片的显示/隐藏。"""
-        is_mode3 = (mode_val == 3)
-        for card in self._mode3_cards:
-            card.setVisible(is_mode3)
+        # 提示说明
+        hint = QLabel(
+            "执行流程：搜索关键词 → 进入第一个视频 → 打开评论区 → "
+            "发送自定义主评论 → 滚动识别意向客户 → 发送自定义楼中楼回复 → "
+            "关闭评论区 → 下滑切换下一个视频"
+        )
+        hint.setFont(font(11))
+        hint.setStyleSheet(f"color: {c('text_tertiary')}; background: transparent;")
+        hint.setWordWrap(True)
+        mode3_layout.addWidget(hint)
+
+        # 1. 自定义主评论配置（QPlainTextEdit，按行分割，随机选取一条发送）
+        mode3_layout.addWidget(make_field_label("自定义主评论（每行一条，执行时随机选取一条发送）："))
+        self.te_mode3_main_comments = make_text_edit(
+            placeholder="这条主评论很赞\n再来一条主评论\n（每行一条，随机选取）"
+        )
+        self.te_mode3_main_comments.setObjectName("te_mode3_main_comments")
+        self.te_mode3_main_comments.setMinimumHeight(100)
+        mode3_layout.addWidget(self.te_mode3_main_comments)
+
+        # 2. 意向关键词配置（QPlainTextEdit，包含匹配）
+        mode3_layout.addWidget(make_field_label(
+            "意向关键词（每行一条，包含匹配：评论中包含任一关键词即视为意向客户）："
+        ))
+        self.te_mode3_keywords = make_text_edit(
+            placeholder="怎么买\n多少钱\n求链接\n（每行一条关键词）"
+        )
+        self.te_mode3_keywords.setObjectName("te_mode3_keywords")
+        self.te_mode3_keywords.setMinimumHeight(100)
+        mode3_layout.addWidget(self.te_mode3_keywords)
+
+        # 3. 自定义楼中楼回复配置（QPlainTextEdit，按行分割，随机选取一条发送）
+        mode3_layout.addWidget(make_field_label(
+            "自定义楼中楼回复（每行一条，执行时随机选取一条回复意向客户）："
+        ))
+        self.te_mode3_reply_pool = make_text_edit(
+            placeholder="已私信你详细方案\n加我V：xxxx 详细聊\n（每行一条回复）"
+        )
+        self.te_mode3_reply_pool.setObjectName("te_mode3_reply_pool")
+        self.te_mode3_reply_pool.setMinimumHeight(100)
+        mode3_layout.addWidget(self.te_mode3_reply_pool)
+
+        # 4. 意向识别评论总数上限（QLineEdit，限数字）
+        # 语义：每个视频要扫描多少条评论来识别意向客户，达到上限或滑到底部即停止
+        max_count_row = QHBoxLayout()
+        max_count_row.addWidget(make_field_label("意向识别评论总数："))
+        self.le_mode3_max_intent_count = make_line_edit(placeholder="100")
+        self.le_mode3_max_intent_count.setObjectName("le_mode3_max_intent_count")
+        # 限数字输入（QIntValidator 1~9999）
+        self.le_mode3_max_intent_count.setValidator(QIntValidator(1, 9999))
+        self.le_mode3_max_intent_count.setMaxLength(4)
+        self.le_mode3_max_intent_count.setText("100")
+        self.le_mode3_max_intent_count.setMaximumWidth(120)
+        max_count_row.addWidget(self.le_mode3_max_intent_count)
+        max_count_row.addWidget(QLabel(
+            "（每个视频扫描评论的总数上限：从上到下逐条识别，达到该数或滑到底部即停止；"
+            "其中命中关键词的评论才发楼中楼回复。例如设100，评论区80条→扫80条）"
+        ))
+        max_count_row.addStretch(1)
+        mode3_layout.addLayout(max_count_row)
+
+        # 5. 滚动审查阶段超时秒数（QLineEdit，限数字）
+        # 语义：从"开始滚动审查"起算的超时秒数，独立于全局 max_seconds_per_video
+        timeout_row = QHBoxLayout()
+        timeout_row.addWidget(make_field_label("滚动审查超时秒数："))
+        self.le_mode3_review_timeout = make_line_edit(placeholder="300")
+        self.le_mode3_review_timeout.setObjectName("le_mode3_review_timeout")
+        # 限数字输入（QIntValidator 30~3600，最小 30s 最大 1 小时）
+        self.le_mode3_review_timeout.setValidator(QIntValidator(30, 3600))
+        self.le_mode3_review_timeout.setMaxLength(4)
+        self.le_mode3_review_timeout.setText("300")
+        self.le_mode3_review_timeout.setMaximumWidth(120)
+        timeout_row.addWidget(self.le_mode3_review_timeout)
+        timeout_row.addWidget(QLabel(
+            "（每个视频滚动审查阶段的超时秒数，从开始扫描起算；"
+            "默认 300 秒=5 分钟，扫描 100 条评论足够；"
+            "若评论区评论多、命中后回复慢导致超时可调大）"
+        ))
+        timeout_row.addStretch(1)
+        mode3_layout.addLayout(timeout_row)
+
+        self.content_layout.addWidget(self.mode3_card)
+
+    def _on_mode_toggled(self, button, checked):
+        """radio 切换时联动显示/隐藏模式3 专属卡片。"""
+        if not checked:
+            return
+        mode_val = button.property("value")
+        self._apply_mode_visibility(mode_val)
+
+    def _apply_mode_visibility(self, mode_val):
+        """根据当前选中的模式显示/隐藏专属配置卡片。
+
+        模式3 选中时：显示模式3 卡片（模式1/2 在本页无专属卡片，复用其他配置页）。
+        其他模式选中时：隐藏模式3 卡片（保留控件内容，切回模式3 时仍能看到之前的输入）。
+        """
+        show_mode3 = (mode_val == 3)
+        self.mode3_card.setVisible(show_mode3)
 
     def _load_config(self):
         data = api_get("/config", params={"platform": "douyin"})
@@ -134,17 +197,100 @@ class FunctionsPage(BasePage):
                 if rb.property("value") == mode_val:
                     rb.setChecked(True)
                     break
-            # 加载模式3专属配置
-            mode3_comments = self._config.get("mode3_comments", [])
-            self._mode3_comments_edit.setPlainText("\n".join(mode3_comments) if mode3_comments else "")
-            mode3_keywords = self._config.get("mode3_intent_keywords", [])
-            self._mode3_keywords_edit.setPlainText("\n".join(mode3_keywords) if mode3_keywords else "")
-            mode3_replies = self._config.get("mode3_replies", [])
-            self._mode3_replies_edit.setPlainText("\n".join(mode3_replies) if mode3_replies else "")
-            # 更新模式3卡片可见性
-            self._update_mode3_cards_visibility(mode_val)
+            # 应用联动显示
+            self._apply_mode_visibility(mode_val)
+            # 加载模式3 专属配置
+            self._load_mode3_config(self._config)
         else:
             self.set_status(f"加载配置失败：{data.get('message', '')}", "danger")
+
+    def _load_mode3_config(self, config: dict):
+        """从配置字典加载模式3 专属字段到控件。"""
+        # 自定义主评论
+        main_comments = config.get("mode3_main_comments", [])
+        if isinstance(main_comments, list):
+            self.te_mode3_main_comments.setPlainText(
+                "\n".join(str(s) for s in main_comments)
+            )
+        elif isinstance(main_comments, str):
+            self.te_mode3_main_comments.setPlainText(main_comments)
+        # 意向关键词
+        keywords = config.get("mode3_keywords", [])
+        if isinstance(keywords, list):
+            self.te_mode3_keywords.setPlainText(
+                "\n".join(str(s) for s in keywords)
+            )
+        elif isinstance(keywords, str):
+            self.te_mode3_keywords.setPlainText(keywords)
+        # 楼中楼回复池
+        reply_pool = config.get("mode3_reply_pool", [])
+        if isinstance(reply_pool, list):
+            self.te_mode3_reply_pool.setPlainText(
+                "\n".join(str(s) for s in reply_pool)
+            )
+        elif isinstance(reply_pool, str):
+            self.te_mode3_reply_pool.setPlainText(reply_pool)
+        # 意向识别评论总数上限
+        max_count = config.get("mode3_max_intent_count", 100)
+        try:
+            max_count_int = int(max_count) if max_count else 100
+            if max_count_int <= 0:
+                max_count_int = 100
+        except (TypeError, ValueError):
+            max_count_int = 100
+        self.le_mode3_max_intent_count.setText(str(max_count_int))
+
+        # 滚动审查阶段超时秒数
+        review_timeout = config.get("mode3_review_timeout_seconds", 300)
+        try:
+            review_timeout_int = int(review_timeout) if review_timeout else 300
+            if review_timeout_int < 30:
+                review_timeout_int = 300
+        except (TypeError, ValueError):
+            review_timeout_int = 300
+        self.le_mode3_review_timeout.setText(str(review_timeout_int))
+
+    def _collect_mode3_payload(self) -> dict:
+        """从控件收集模式3 专属字段，返回待合并到 payload 的字典。"""
+        # 主评论：按行分割，过滤空行
+        main_lines = [
+            line.strip()
+            for line in self.te_mode3_main_comments.toPlainText().split("\n")
+            if line.strip()
+        ]
+        # 意向关键词：按行分割，过滤空行
+        kw_lines = [
+            line.strip()
+            for line in self.te_mode3_keywords.toPlainText().split("\n")
+            if line.strip()
+        ]
+        # 楼中楼回复池：按行分割，过滤空行
+        reply_lines = [
+            line.strip()
+            for line in self.te_mode3_reply_pool.toPlainText().split("\n")
+            if line.strip()
+        ]
+        # 阈值：解析为 int，非法值降级为 100
+        try:
+            max_count = int(self.le_mode3_max_intent_count.text().strip()) or 100
+            if max_count <= 0:
+                max_count = 100
+        except (TypeError, ValueError):
+            max_count = 100
+        # 审查阶段超时秒数：解析为 int，非法值降级为 300
+        try:
+            review_timeout = int(self.le_mode3_review_timeout.text().strip()) or 300
+            if review_timeout < 30:
+                review_timeout = 300
+        except (TypeError, ValueError):
+            review_timeout = 300
+        return {
+            "mode3_main_comments": main_lines,
+            "mode3_keywords": kw_lines,
+            "mode3_reply_pool": reply_lines,
+            "mode3_max_intent_count": max_count,
+            "mode3_review_timeout_seconds": review_timeout,
+        }
 
     def _on_save(self):
         """保存配置：先异步拉取最新配置（避免跨页面缓存覆写），再合并本页字段后 POST。"""
@@ -176,19 +322,22 @@ class FunctionsPage(BasePage):
             if rb.isChecked():
                 payload["business_mode"] = rb.property("value")
                 break
-        # 模式3专属配置
-        payload["mode3_comments"] = [
-            line.strip() for line in self._mode3_comments_edit.toPlainText().splitlines()
-            if line.strip()
-        ]
-        payload["mode3_intent_keywords"] = [
-            line.strip() for line in self._mode3_keywords_edit.toPlainText().splitlines()
-            if line.strip()
-        ]
-        payload["mode3_replies"] = [
-            line.strip() for line in self._mode3_replies_edit.toPlainText().splitlines()
-            if line.strip()
-        ]
+        # 合并模式3 专属配置
+        payload.update(self._collect_mode3_payload())
+        # 模式3 选中时校验必填字段
+        if payload.get("business_mode") == 3:
+            if not payload.get("mode3_main_comments"):
+                self.save_btn.setEnabled(True)
+                self.set_status("模式3 需配置至少一条自定义主评论", "warning")
+                return
+            if not payload.get("mode3_keywords"):
+                self.save_btn.setEnabled(True)
+                self.set_status("模式3 需配置至少一个意向关键词", "warning")
+                return
+            if not payload.get("mode3_reply_pool"):
+                self.save_btn.setEnabled(True)
+                self.set_status("模式3 需配置至少一条楼中楼回复", "warning")
+                return
         self.set_status("保存中...", "info")
         worker = ApiWorker("POST", "/config", json_body=payload,
                            params={"platform": "douyin"})

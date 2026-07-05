@@ -72,14 +72,42 @@ class ScoutTaskRunner:
             
         logger.info("设备通讯正常，引擎挂载完毕。")
 
+    def reconnect_device(self):
+        """设备重连入口，供 BaseAction 超时回调使用。
+
+        重连成功后：
+        - self.device 更新为新 u2 实例
+        - self.app_mgr 重建（持有新 d 引用）
+        - 返回新的 u2_device，调用方用于同步更新 action 内部引用
+        """
+        logger.warning("调度中心触发设备重连...")
+        try:
+            new_d = self.controller.reconnect(max_retry=3)
+            if new_d is None:
+                logger.error("设备重连失败，返回 None")
+                return None
+            # 更新自身引用
+            self.device = new_d
+            # 重建 app_mgr，确保其持有新设备实例
+            from .core.app_mgr import TikTokManager
+            self.app_mgr = TikTokManager(self.device)
+            logger.info("调度中心设备重连完成，device/app_mgr 已更新")
+            return new_d
+        except Exception as exc:
+            logger.error(f"调度中心设备重连异常: {exc}")
+            return None
+
     def run_action(self, action_class, *args, **kwargs):
         """
         动作执行引擎
         接收一个继承自 BaseAction 的类，实例化并执行。
         实现了业务的解耦和高扩展性。
+
+        7×24 保底：自动注入 reconnect_callback，
+        使 BaseAction 在硬超时后能触发设备重连。
         """
         logger.info(f"调度器开始装载动作: {action_class.__name__}")
-        
+
         # 依赖注入：将设备实例、APP管理器和配置传入动作类中
         action_instance = action_class(
             u2_device=self.device,
@@ -87,7 +115,11 @@ class ScoutTaskRunner:
             config=self.config,
             **kwargs
         )
-        
+
+        # 注入重连回调（仅 BaseAction 子类需要，向后兼容非 BaseAction 调用）
+        if hasattr(action_instance, "_reconnect_callback"):
+            action_instance._reconnect_callback = self.reconnect_device
+
         # 调用 BaseAction 封装的标准 perform 方法
         return action_instance.perform(*args)
 
