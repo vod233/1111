@@ -12,15 +12,16 @@ from .actions.navigation import (
     EnterFirstVideoAction, SwipeNextVideoAction, ResetToSearchAction
 )
 from .actions.interaction import (
-    DoubleClickLikeAction, FollowAuthorAction, GetCurrentVideoLinkAction
-)
-from .actions.commenting import (
-    PostCommentAction, OpenCommentSectionAction, ProcessCommentSectionAction, CommentLeadPmAction
+    DoubleClickLikeAction, GetCurrentVideoLinkAction
 )
 from .actions.locators import TikTokLocators as L
 from .ai_reply_agent import DYReplyAgent
 from .db_manager import DBManager
 from .anti_detection import AntiDetectionEngine, BehaviorRandomizer, HumanSleep
+# 模式1：作者私信流（独立文件夹存放，复用模式2 上游链路）
+from mode1 import Mode1Handler
+# 模式2：评论区截流（独立文件夹存放，复用 dy.* 上游链路）
+from mode2 import Mode2Handler
 # 模式3：自定义评论截流（独立文件夹存放，复用模式2 上游链路）
 from mode3 import Mode3Handler
 
@@ -147,16 +148,18 @@ class TikTokTaskFlow:
         return False
 
     def _selected_feature_chain_enabled(self):
-        """当前是否启用了会连续改变页面状态的功能链路。"""
-        # business_mode=3 隐含启用了完整的评论区互动链路
-        if self.config.get('interaction', {}).get('business_mode') == 3:
+        """当前是否启用了会连续改变页面状态的功能链路。
+        业务模式 1/2/3 均涉及页面跳转（作者主页/评论区/私信），必须屏蔽随机首页浏览行为。
+        """
+        business_mode = self.config.get('interaction', {}).get('business_mode')
+        if business_mode in (1, 2, 3):
             return True
         keys = (
-            "enable_like",
             "enable_author_follow",
             "enable_video_comment",
             "enable_comment_lead",
             "enable_comment_lead_pm",
+            "enable_private_message",
         )
         return any(self._interaction_enabled(key, False) for key in keys)
 
@@ -195,9 +198,6 @@ class TikTokTaskFlow:
             if ui_xml is None:
                 ui_xml = self._dump_ui()
             if ui_xml:
-                # FIX-B: 原代码用 "分享" in ui_xml and "按钮" in ui_xml 字符串子串搜索，
-                # 任意位置的"分享"和"按钮"字符都会命中（假阳性）。
-                # 改为对 content-desc 属性做正则匹配，要求同一属性同时包含目标关键词。
                 features = {
                     "share": bool(re.search(r'content-desc="[^"]*分享[^"]*按钮[^"]*"', ui_xml)),
                     "comment": bool(re.search(r'content-desc="[^"]*评论[^"]*按钮[^"]*"', ui_xml)),
@@ -223,6 +223,34 @@ class TikTokTaskFlow:
         except Exception as exc:
             logger.debug(f"识别视频页失败: {exc}")
         return False
+
+    def _is_home_feed_page(self, ui_xml=None):
+        """检测当前是否在首页推荐流（而非搜索结果视频流）。
+        区分特征：
+        - 首页推荐页顶部出现"推荐"/"关注"/"朋友"/"商城"/"直播"等首页专属Tab标签
+        - 搜索结果视频页顶部有返回箭头或搜索上下文
+        - 首页推荐页全屏视频不显示返回箭头
+        """
+        try:
+            if ui_xml is None:
+                ui_xml = self._dump_ui()
+            if not ui_xml:
+                return False
+            home_tabs = ("推荐", "关注", "朋友", "商城", "直播", "经验")
+            has_home_tabs = sum(1 for tab in home_tabs if tab in ui_xml) >= 2
+            has_back_arrow = bool(re.search(r'content-desc="[^"]*(?:返回|回到搜索|上一页)[^"]*"', ui_xml))
+            has_search_context = bool(re.search(r'content-desc="[^"]*搜索[^"]*"', ui_xml))
+            has_live_entry = "LIVE" in ui_xml or "直播" in ui_xml
+            is_home = has_home_tabs and not has_back_arrow and not has_search_context
+            if is_home:
+                logger.warning(
+                    f"检测到首页推荐流: tabs≥2={has_home_tabs}, back_arrow={has_back_arrow}, "
+                    f"search_ctx={has_search_context}, live={has_live_entry}"
+                )
+            return is_home
+        except Exception as exc:
+            logger.debug(f"检测首页推荐流失败: {exc}")
+            return False
 
     def _detect_page_state(self):
         """返回当前页面的粗粒度状态，用于动作前后日志和恢复决策。"""
@@ -292,12 +320,16 @@ class TikTokTaskFlow:
         """
         受控恢复到全屏视频页。
         不做盲目连续返回；每次 back 后都重新确认状态。
+        返回 True 表示已在视频页（且不在首页推荐流）；False 表示恢复失败。
         """
         for attempt in range(max_back + 1):
             self._check_stop()
             state = self._detect_page_state()
             logger.info(f"状态检查[{reason}] 第 {attempt + 1}/{max_back + 1} 次: {state}")
             if state == "video_page":
+                if self._is_home_feed_page():
+                    logger.warning(f"[{reason}] 当前虽在视频页，但检测到首页推荐流（非搜索结果流），需重置回搜索")
+                    return False
                 return True
 
             if attempt >= max_back:
@@ -394,208 +426,102 @@ class TikTokTaskFlow:
         self._interruptible_sleep(random.uniform(0.8, 2.0))
 
     def _pipeline_author_dm(self, video_id, video_title, video_started_at):
-        """模式1：作者私信流 — 关注作者 + 私信。严禁评论相关调用。"""
-        if self._video_processing_timed_out(video_started_at):
-            logger.warning("视频处理超时，跳过作者私信流")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.2", "msg": "跳过(超时)"})
-            return
-        # 当 business_mode=1 显式设置时，隐含启用作者关注/私信，不依赖 enable_author_follow 独立开关
+        """模式1：作者私信流 — 关注作者 + 私信。严禁评论相关调用。
+
+        完整链路委托给 Mode1Handler.execute：
+            1. 单视频硬超时熔断
+            2. 功能开关校验（business_mode=1 隐式启用，忽略 enable_author_follow=false）
+            3. 限额 / 概率决策
+            4. 私信开关与限额决策
+            5. 执行关注 + 私信（复用 FollowAuthorAction，由 _run_feature_safely 包裹）
+            6. 解析执行结果并落库
+        返回后由 _video_loop 触发 SwipeNextVideoAction 完成下滑切换。
+        """
+        # 显式启用模式1：business_mode=1 时隐含启用作者关注/私信
         business_mode = self.config.get('interaction', {}).get('business_mode')
-        if not self._interaction_enabled("enable_author_follow"):
-            if business_mode == 1:
-                logger.warning("business_mode=1 隐含启用作者关注/私信，忽略 enable_author_follow=false")
-            else:
-                logger.info("已关闭功能: 作者主页/关注/私信，跳过")
-                self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.2", "msg": "功能关闭:关注/私信"})
-                return
-        self._check_stop()
-        if not self.anti.can_do('follow') or not self._probability_allows('follow'):
-            logger.info("限额/概率决策: 跳过关注/私信")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.2", "msg": "跳过关注/私信(限额/概率)"})
-            self._interruptible_sleep(random.uniform(1.0, 2.5))
-            return
-        private_message_allowed = (
-            self._interaction_enabled("enable_private_message", False)
-            and self.anti.can_do('private_message')
-            and self._probability_allows('private_message')
-        )
-        self._report(current_action="锁定高潜客户，执行 AI 私域线索破冰")
-        stable, follow_result = self._run_feature_safely(
-            "作者主页/关注/私信",
-            lambda: self.runner.run_action(
-                FollowAuthorAction,
-                private_message_allowed=private_message_allowed,
-            ),
-        )
-        if isinstance(follow_result, dict):
-            if follow_result.get("followed"):
-                self.db.update_interaction(video_id, "follow")
-                self._report(executed_action="关注作者")
-                self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.2", "msg": "关注成功"})
-            if follow_result.get("private_message_sent"):
-                self.db.update_interaction(video_id, "private_message")
-                self._report(executed_action="发送私信")
-                self.db.update_video_detail(video_id, pm_sent=1, action_event={"t": _now_str(), "phase": "B.2", "msg": "私信发送成功"})
-            follower_count = follow_result.get("follower_count") or ""
-            if follower_count:
-                self.db.update_video_detail(video_id, follower_count=str(follower_count))
-        elif follow_result:
-            self.db.update_interaction(video_id, "follow")
-            self._report(executed_action="关注作者")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.2", "msg": "关注成功(无私信)"})
-        if not stable:
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.2", "msg": "关注/私信失败(页面不稳定)"})
-        self._interruptible_sleep(random.uniform(1.0, 2.5))
+        if business_mode == 1:
+            logger.info("business_mode=1 隐含启用作者关注/私信链路")
+
+        # 委托给 Mode1Handler 执行完整链路
+        handler = Mode1Handler(task_flow=self)
+        try:
+            result = handler.execute(
+                video_id=video_id,
+                video_title=video_title,
+                video_started_at=video_started_at,
+            )
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            logger.error(f"模式1 执行异常: {exc}")
+            result = {
+                "followed": False,
+                "private_message_sent": False,
+                "follower_count": "",
+                "skipped": False,
+                "skip_reason": f"异常: {exc}",
+            }
+
+        # 记录执行结果到 DB（汇总日志）
+        followed = bool(result.get("followed", False))
+        pm_sent = bool(result.get("private_message_sent", False))
+        if followed or pm_sent:
+            logger.info(f"模式1 汇总：关注={'成功' if followed else '未成功'}"
+                        f"，私信={'成功' if pm_sent else '未发送'}"
+                        f"{('，粉丝数=' + result.get('follower_count', '')) if result.get('follower_count') else ''}")
+        elif result.get("skipped"):
+            logger.info(f"模式1 跳过：{result.get('skip_reason', '未知原因')}")
 
     def _pipeline_comment_ecosystem(self, video_id, video_title, video_started_at):
-        """模式2：评论区截流 — 一次展开评论面板，闭环完成发主评+截流+私信，最后统一关闭。"""
-        if self._video_processing_timed_out(video_started_at):
-            logger.warning("视频处理超时，跳过评论区截流")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": "跳过(超时)"})
-            return
+        """模式2：评论区截流 — 一次展开评论面板，闭环完成发主评+截流+私信，最后统一关闭。
 
-        # 当 business_mode=2 显式设置时，隐含启用视频评论+评论区截流，不依赖独立开关
+        完整链路委托给 Mode2Handler.execute：
+            1. 单视频硬超时熔断
+            2. 功能开关校验（business_mode=2 隐式启用评论 + 截流）
+            3. AI 评论生成 + B.4/B.5 策略决策
+            4. 一次打开评论区
+            5. [动作1] 发 AI 主评论（PostCommentAction）
+            6. [动作2] 截流 + 楼中楼私信（ProcessCommentSectionAction + CommentLeadPmAction）
+            7. 统一关闭评论区，无损回弹至视频页
+        返回后由 _video_loop 触发 SwipeNextVideoAction 完成下滑切换。
+        """
+        # 显式启用模式2：business_mode=2 时隐含启用视频评论 + 评论区截流
         business_mode = self.config.get('interaction', {}).get('business_mode')
-        enable_comment = self._interaction_enabled("enable_video_comment")
-        enable_lead = self._interaction_enabled("enable_comment_lead")
         if business_mode == 2:
-            if not enable_comment:
-                logger.warning("business_mode=2 隐含启用视频评论，忽略 enable_video_comment=false")
-                enable_comment = True
-            if not enable_lead:
-                logger.warning("business_mode=2 隐含启用评论区截流，忽略 enable_comment_lead=false")
-                enable_lead = True
+            logger.info("business_mode=2 隐含启用评论区截流链路")
 
-        if not enable_comment and not enable_lead:
-            logger.info("已关闭功能: 视频评论 + 评论区截流，跳过")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": "功能关闭:评论区链路"})
-            return
-
-        # 生成AI评论（供B.3使用）
-        comment_text = ""
-        if enable_comment and self.anti.can_do('comment') and self._probability_allows('comment'):
-            comment_text = self.reply_agent.generate_reply(
-                title=video_title,
-                keyword=self.current_keyword or ""
-            ) or ""
-
-        # 确定 B.4/B.5 策略
-        enable_lead_pm = False
-        lead_quota_ok = self.anti.can_do('comment') and self._probability_allows('comment_lead')
-
-        if enable_lead and lead_quota_ok:
-            enable_lead_pm = self._interaction_enabled("enable_comment_lead_pm")
-            if enable_lead_pm:
-                if not self.anti.can_do('lead_pm'):
-                    enable_lead_pm = False
-                    logger.info("B.5 跳过：lead_pm 限额已满")
-                    self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.5", "msg": "跳过(lead_pm限额)"})
-                elif not self._probability_allows('lead_pm'):
-                    enable_lead_pm = False
-                    logger.info("B.5 跳过：概率决策")
-                    self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.5", "msg": "跳过(概率)"})
-
-        has_work = bool(comment_text) or (enable_lead and lead_quota_ok)
-        if not has_work:
-            logger.info("评论区链路无可执行动作（无评论+无限额），跳过")
-            return
-
-        # --- 一次打开评论区 ---
-        self._check_stop()
-        if not self._recover_to_video_page("评论区截流-执行前"):
-            logger.warning("评论区截流前无法确认视频页，跳过")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": "跳过(不在视频页)"})
-            return
-
-        opened = self.runner.run_action(OpenCommentSectionAction)
-        self._dismiss_video_context_menu_if_present()
-        opened_state = self._detect_page_state()
-        logger.info(f"评论区截流-打开评论区后状态: {opened_state}")
-        if not opened or opened_state not in ("comment_panel", "input_or_chat"):
-            if opened and (self._resource_exists(L.COMMENT_CARD_CONTAINER_ID, timeout=0.5)
-                           or self._resource_exists(L.COMMENT_LIST_CONTAINER, timeout=0.5)):
-                logger.info("评论区已打开（直接容器检测通过）")
-            else:
-                logger.warning(f"评论区未可靠打开，当前状态: {opened_state}")
-                self._recover_to_video_page("评论区截流-打开失败后")
-                self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": "打开评论区失败"})
-                return
-
-        # --- [动作1] 在同一展开面板内发主评 ---
-        if comment_text:
-            self._check_stop()
-            self._report(current_action="AI 正在根据垂直行业知识库生成精准评论")
-            if self.reply_agent.is_enabled():
-                logger.info(f"🤖 AI 生成回复: {comment_text}")
-            self.db.save_ai_reply(video_id, note_title=video_title, ai_reply=comment_text)
-            try:
-                commented = self.runner.run_action(PostCommentAction, comment_text)
-            except InterruptedError:
-                raise
-            except Exception as exc:
-                logger.error(f"发主评异常: {exc}")
-                commented = False
-            if commented:
-                self.db.update_interaction(video_id, "comment")
-                self._report(executed_action="发布视频评论")
-                self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": f"评论已发布: {comment_text[:30]}"})
-            else:
-                self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": "评论发送失败"})
-            self._interruptible_sleep(random.uniform(0.8, 2.0))
-        elif enable_comment:
-            self.db.save_ai_reply(video_id, note_title=video_title, ai_reply="")
-            logger.info("未生成可发布的回复，跳过评论环节。")
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.3", "msg": "AI未生成评论"})
-
-        # --- [动作2] 在已打开的评论区执行截流 + 楼中楼私信 ---
-        if enable_lead and lead_quota_ok:
-            self._check_stop()
-            self._report(current_action="正在对评论区意向线索进行精准拦截")
-            lead_result = self._run_comment_lead_safely(
-                video_title, self.current_keyword or "",
-                enable_lead_pm=enable_lead_pm,
+        # 委托给 Mode2Handler 执行完整链路
+        handler = Mode2Handler(task_flow=self)
+        try:
+            result = handler.execute(
+                video_id=video_id,
+                video_title=video_title,
                 video_started_at=video_started_at,
-                already_open=True,
             )
-            self._report(executed_action="评论区AI截流")
-            # DB 记录
-            if lead_result.get("lead_reply_sent"):
-                reply_count = max(lead_result.get("lead_reply_fallback_count", 0), 1)
-                for _ in range(reply_count):
-                    self.db.update_interaction(video_id, "comment")
-                action_msg = f"楼中楼回复已发送 ×{reply_count}" if reply_count > 1 else "楼中楼回复已发送"
-                self.db.update_video_detail(video_id, lead_sent=1,
-                    intent_comment=lead_result.get("lead_comment_text", ""),
-                    lead_reply=lead_result.get("lead_reply_text", ""),
-                    action_event={"t": _now_str(), "phase": "B.4", "msg": action_msg})
-            else:
-                self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.4", "msg": "评论区截流完成(未发送回复)"})
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            logger.error(f"模式2 执行异常: {exc}")
+            result = {
+                "comment_sent": False,
+                "lead_reply_sent": False,
+                "lead_pm_sent": False,
+                "lead_pm_reason": f"异常: {exc}",
+                "recovered": False,
+                "skipped": False,
+                "skip_reason": f"异常: {exc}",
+            }
 
-            fallback_pm_count = lead_result.get("lead_pm_fallback_count", 0)
-            if lead_result.get("lead_pm_sent"):
-                self.db.update_interaction(video_id, "lead_pm")
-                self._report(executed_action="楼中楼私信评论者")
-                self.db.update_video_detail(video_id, lead_pm_sent=1, action_event={"t": _now_str(), "phase": "B.5", "msg": "楼中楼私信已发送"})
-            elif fallback_pm_count > 0:
-                for _ in range(fallback_pm_count):
-                    self.db.update_interaction(video_id, "lead_pm")
-                self._report(executed_action=f"兜底私信评论者 ×{fallback_pm_count}")
-                self.db.update_video_detail(video_id, lead_pm_sent=1, action_event={"t": _now_str(), "phase": "B.5", "msg": f"兜底私信已发送({fallback_pm_count}人)"})
-            else:
-                reason = lead_result.get("lead_pm_reason", "unknown")
-                if reason in ("skipped", "lead_reply_not_sent"):
-                    logger.info(f"B.5 跳过: {reason}")
-                    self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.5", "msg": f"跳过({reason})"})
-                else:
-                    logger.warning(f"B.5 楼中楼私信失败: {reason}")
-                    self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.5", "msg": f"私信失败({reason})"})
-        elif not enable_lead:
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.4", "msg": "功能关闭:评论区截流"})
-        else:
-            self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.4", "msg": "跳过截流(comment限额/概率)"})
-
-        # 确保评论区已关闭并恢复到视频页
-        self._recover_to_video_page("评论区截流-最终恢复", max_back=4)
+        # 记录执行结果到 DB（汇总日志）
+        comment_sent = bool(result.get("comment_sent", False))
+        lead_reply = bool(result.get("lead_reply_sent", False))
+        lead_pm = bool(result.get("lead_pm_sent", False))
+        if comment_sent or lead_reply or lead_pm:
+            logger.info(f"模式2 汇总：主评={'成功' if comment_sent else '未发送'}"
+                        f"，楼中楼回复={'成功' if lead_reply else '未发送'}"
+                        f"，楼中楼私信={'成功' if lead_pm else '未发送'}")
+        elif result.get("skipped"):
+            logger.info(f"模式2 跳过：{result.get('skip_reason', '未知原因')}")
 
     def _recover_after_pipeline(self, mode, reason):
         """按模式语义恢复页面状态。失败则重置并重进视频流。"""
@@ -668,151 +594,6 @@ class TikTokTaskFlow:
             # 楼中楼回复已逐条 update_interaction('comment')，此处仅做汇总日志
             logger.info(f"模式3 汇总：主评={'成功' if main_sent else '失败'}"
                         f"，楼中楼回复 ×{floor_count}，意向客户 ×{intent_count}")
-
-    def _run_comment_lead_safely(self, video_title, keyword, enable_lead_pm=False, video_started_at=None, already_open=False):
-        """评论区截流 + 楼中楼私信评论者（B.4 + B.5）。
-        当 enable_lead_pm=True 时，B.4 发现意向评论后不关闭评论区，直接在评论区打开状态下执行 B.5。
-        返回 dict: {"recovered": bool, "lead_reply_sent": bool, "lead_pm_sent": bool, "lead_pm_reason": str}
-        """
-        feature_name = "评论区AI截流/楼中楼回复"
-        # FIX(单视频卡死): 把 max_seconds_per_video 预算换算成绝对截止时间戳，
-        # 下沉给 B.4 评论区扫描循环和 B.5 私信链路，使最耗时的楼中楼/私信全链路
-        # 也受单视频熔断约束，而不是只在 B.x 之间做检查点。
-        deadline_ts = None
-        if video_started_at is not None:
-            max_seconds = float(self.config.get('crawler', {}).get('max_seconds_per_video', 90))
-            deadline_ts = video_started_at + max_seconds
-        if not already_open:
-            before_state = self._detect_page_state()
-            logger.info(f"功能前状态[{feature_name}]: {before_state}")
-            if not self._recover_to_video_page(f"{feature_name}-执行前"):
-                logger.warning(f"跳过功能[{feature_name}]：执行前无法确认视频页")
-                return {"recovered": False, "lead_reply_sent": False, "lead_pm_sent": False, "lead_pm_reason": "pre_recover_failed"}
-
-        lead_reply_sent = False
-        lead_pm_sent = False
-        lead_pm_reason = "skipped"
-        comment_section_open = False  # 跟踪评论区是否仍打开（B.5 需要在此状态下执行）
-        pm_executed = False  # FIX-02: 标记 B.5 是否执行过，决定关闭评论区的方式
-        action_instance = None
-        # 提前初始化，避免 try 内早抛异常后 return 处引用未定义变量（NameError）
-        lead_pm_fallback_count = 0
-        lead_reply_fallback_count = 0
-        lead_comment_text = ""
-        lead_reply_text = ""
-        try:
-            if not already_open:
-                opened = self.runner.run_action(OpenCommentSectionAction)
-                self._dismiss_video_context_menu_if_present()
-                opened_state = self._detect_page_state()
-                logger.info(f"功能中状态[打开评论区后]: {opened_state}")
-                if not opened or opened_state not in ("comment_panel", "input_or_chat"):
-                    if opened and (self._resource_exists(L.COMMENT_CARD_CONTAINER_ID, timeout=0.5)
-                                   or self._resource_exists(L.COMMENT_LIST_CONTAINER, timeout=0.5)):
-                        logger.info("评论区已打开（直接容器检测通过，忽略 _detect_page_state 误判）")
-                    else:
-                        logger.warning(f"评论区未可靠打开，当前状态: {opened_state}")
-                        recovered = self._recover_to_video_page(f"{feature_name}-打开失败后")
-                        return {"recovered": recovered, "lead_reply_sent": False, "lead_pm_sent": False, "lead_pm_reason": "open_failed"}
-
-            self._check_stop()
-            # 手动实例化 ProcessCommentSectionAction，以便读取 lead_comment_node 供 B.5 使用
-            action_instance = ProcessCommentSectionAction(
-                u2_device=self.runner.device,
-                app_manager=self.runner.app_mgr,
-                config=self.config,
-                video_title=video_title,
-                keyword=keyword,
-                check_stop_callback=self._check_stop,
-                keep_open_after_lead=enable_lead_pm,  # B.5 启用时不关闭评论区
-                deadline_ts=deadline_ts,  # FIX: 评论区扫描/楼中楼发送纳入单视频时间预算
-                enable_lead_pm=enable_lead_pm,  # 传递私信启用状态，供内联私信使用
-            )
-            # 注入重连回调，使硬超时保底机制生效
-            action_instance._reconnect_callback = self.runner.reconnect_device
-            action_instance.perform()
-            # 读取意向评论节点信息
-            lead_comment_node = getattr(action_instance, 'lead_comment_node', None)
-            lead_reply_sent = bool(getattr(action_instance, 'lead_reply_sent', False))
-            # FIX-05: 同时读取意向评论文本，供 B.5 重新定位节点
-            lead_comment_text = getattr(action_instance, 'lead_comment_text', '') or ''
-            # 读取 AI 生成的回复文本，供 DB 记录
-            lead_reply_text = getattr(action_instance, 'lead_reply_text', '') or ''
-            # 兜底策略私信计数（_fallback_reply_and_dm_top_comments 内部完成的私信）
-            lead_pm_fallback_count = int(getattr(action_instance, 'lead_pm_sent_count', 0) or 0)
-            # 兜底回复人数（用于准确统计楼中楼回复条数，避免用私信数反推）
-            lead_reply_fallback_count = int(getattr(action_instance, 'lead_reply_fallback_count', 0) or 0)
-            # 内联私信完成标志（用于跳过 B.5）
-            inline_pm_completed = bool(getattr(action_instance, 'inline_pm_completed', False))
-
-            if enable_lead_pm and lead_comment_node is not None:
-                comment_section_open = True  # keep_open_after_lead=True 时评论区仍打开
-            if lead_comment_node is not None:
-                logger.info("B.4 已保存意向评论节点，可供 B.5 私信评论者使用")
-
-            # 检查内联私信是否已完成，如果完成则跳过 B.5。
-            # 注意：必须同时满足 lead_comment_node is None，防止"部分内联成功、部分失败"时
-            # 失败的 lead 被遗漏（inline_pm_completed 为 True 但当前仍有未处理 lead）。
-            if inline_pm_completed and lead_comment_node is None:
-                logger.info("内联私信已完成且当前无未处理 lead，跳过 B.5")
-                lead_pm_sent = True  # 标记私信已发送（由内联完成）
-                lead_pm_reason = "inline_pm_completed"
-                pm_executed = True  # 标记私信已执行，避免后续关闭评论区逻辑出错
-
-            # B.5 楼中楼私信评论者（在评论区仍打开的状态下执行）
-            # 条件：启用私信 + 回复已发送 + 有评论节点 + 内联私信未完成
-            elif enable_lead_pm and lead_reply_sent and lead_comment_node is not None:
-                logger.info("B.5 开始执行楼中楼私信评论者（评论区仍打开状态）")
-                pm_action = CommentLeadPmAction(
-                    u2_device=self.runner.device,
-                    app_manager=self.runner.app_mgr,
-                    config=self.config,
-                    lead_comment_node=lead_comment_node,
-                    lead_comment_text=lead_comment_text,  # FIX-05: 传文本以便重新定位节点
-                    check_stop_callback=self._check_stop,  # FIX: 停止指令可即时打断 B.5
-                    deadline_ts=deadline_ts,               # FIX: B.5 纳入单视频时间预算
-                )
-                # 注入重连回调，使硬超时保底机制生效
-                pm_action._reconnect_callback = self.runner.reconnect_device
-                pm_executed = True  # FIX-02: 标记 B.5 已执行
-                try:
-                    pm_result = pm_action.perform()
-                except Exception as exc:
-                    logger.error(f"B.5 执行异常: {exc}")
-                    pm_result = {"pm_sent": False, "reason": "exception"}
-                if isinstance(pm_result, dict):
-                    lead_pm_sent = pm_result.get("pm_sent", False)
-                    lead_pm_reason = pm_result.get("reason", "unknown")
-                comment_section_open = True  # B.5 可能修改了页面状态，需要关闭评论区
-            elif enable_lead_pm and not lead_reply_sent:
-                lead_pm_reason = "lead_reply_not_sent"
-        except InterruptedError:
-            raise
-        except Exception as exc:
-            logger.error(f"功能[{feature_name}]执行异常: {exc}")
-
-        # FIX-02: B.5 执行后页面在评论者私信聊天页，调用 _close_comment_section 路径不匹配，
-        # 改为直接用 _recover_to_video_page 由状态机统一处理 chat→profile→comment_panel→video 多层返回。
-        # 仅当未执行 B.5 且评论区仍打开时，才用 _close_comment_section 关闭评论区。
-        if comment_section_open:
-            if pm_executed:
-                logger.info("B.5 已执行，页面可能在聊天页，用状态机恢复到视频页")
-                self._recover_to_video_page(f"{feature_name}-B.5私信后恢复", max_back=6)
-            else:
-                try:
-                    if action_instance is not None:
-                        action_instance._close_comment_section()
-                    else:
-                        self._recover_to_video_page(f"{feature_name}-关闭评论区")
-                except Exception as exc:
-                    logger.warning(f"关闭评论区异常: {exc}")
-
-        after_state = self._detect_page_state()
-        logger.info(f"功能后状态[{feature_name}]: {after_state}")
-        recovered = self._recover_to_video_page(f"{feature_name}-执行后")
-        if not recovered:
-            logger.warning(f"功能[{feature_name}]后恢复失败，跳过当前视频剩余功能")
-        return {"recovered": recovered, "lead_reply_sent": lead_reply_sent, "lead_pm_sent": lead_pm_sent, "lead_pm_reason": lead_pm_reason, "lead_pm_fallback_count": lead_pm_fallback_count, "lead_reply_fallback_count": lead_reply_fallback_count, "lead_comment_text": lead_comment_text, "lead_reply_text": lead_reply_text}
 
     def start(self):
         """开始执行完整的采集与互动任务"""
@@ -1038,6 +819,111 @@ class TikTokTaskFlow:
             logger.warning(f"重置并重进视频流失败[{reason}]: {exc}")
             return False
 
+    def _hard_reset_app(self, reason):
+        """APP 级硬重启（Level 2.5 兜底）。
+
+        当 back 多次无反应、_reset_and_reenter_video_flow 也失败时触发，
+        通常意味着抖音 APP 整体冻结（ANR / UI 线程阻塞 / 系统弹窗卡死）。
+
+        流程：
+        1. 截图存证当前状态
+        2. 杀抖音进程（清理冻结状态）
+        3. 重连 uiautomator2（旧 socket 可能已失效）
+        4. 重新拉起抖音（复用 launch_app 的 3 次重试逻辑）
+        5. 重新搜索当前关键词 + 应用筛选 + 进入第一个视频
+
+        严格约束（与现有架构兼容性）：
+        - 不重建 AntiDetectionEngine（单例，保留 daily_limit 计数）
+        - 不重置 current_keyword / last_share_token / last_description
+        - 不重置 is_stopped / is_paused（用户停止指令优先）
+        - 每一步插入 _check_stop()，用户可中断
+        - 重启后回到当前关键词继续执行
+
+        返回 True 表示硬重启成功并已回到视频页；False 表示失败，
+        调用方应累加 hard_reset_failures，达到阈值后 sys.exit(1) 让 supervisor 接管。
+        """
+        if not self.current_keyword:
+            logger.warning("硬重启失败：无当前关键词")
+            return False
+
+        logger.error(f"🔥 触发 APP 级硬重启：{reason}")
+        self._report(current_action=f"APP 冻结检测，执行硬重启中（{reason}）")
+
+        # 1. 截图存证（失败不阻断流程）
+        try:
+            ts = time.strftime("%Y%m%d_%H%M%S")
+            logs_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs")
+            os.makedirs(logs_dir, exist_ok=True)
+            png_path = os.path.join(logs_dir, f"hard_reset_{ts}.png")
+            try:
+                self.runner.device.screenshot(png_path)
+                logger.info(f"硬重启前截图已保存: {png_path}")
+            except Exception:
+                logger.debug("硬重启前截图失败（设备可能已无响应）")
+        except Exception:
+            pass
+
+        # 2. 杀抖音进程（清理冻结状态）
+        self._check_stop()
+        try:
+            logger.warning("硬重启步骤 1/4：杀抖音进程")
+            self.runner.app_mgr.stop()
+        except Exception as e:
+            logger.warning(f"杀抖音进程异常（忽略，继续）：{e}")
+        self._interruptible_sleep(2)
+
+        # 3. 重连 uiautomator2（旧 socket 可能已失效）
+        self._check_stop()
+        try:
+            logger.warning("硬重启步骤 2/4：重连 uiautomator2")
+            new_d = self.runner.reconnect_device()
+            if new_d is None:
+                logger.error("硬重启失败：uiautomator2 重连失败")
+                return False
+        except Exception as e:
+            logger.error(f"硬重启失败：重连异常 {e}")
+            return False
+
+        # 4. 重新拉起抖音（复用 launch_app 的 3 次重试逻辑）
+        self._check_stop()
+        try:
+            logger.warning("硬重启步骤 3/4：重新拉起抖音")
+            self.runner.launch_app()
+        except Exception as e:
+            logger.error(f"硬重启失败：launch_app 异常 {e}")
+            return False
+
+        # 5. 重新搜索当前关键词 + 应用筛选 + 进入第一个视频
+        self._check_stop()
+        try:
+            logger.warning(f"硬重启步骤 4/4：重新搜索关键词 [{self.current_keyword}]")
+            if not self.runner.run_action(EnterSearchAction, self.current_keyword):
+                logger.error("硬重启失败：重新搜索失败")
+                return False
+            sort_mode = self.config.get('search', {}).get('sort_by', 'latest')
+            if sort_mode not in ('latest', 'most_liked'):
+                sort_mode = 'latest'
+            # 筛选失败不阻断（已有 P0-2 重试逻辑兜底）
+            self.runner.run_action(ApplyFiltersAction, sort_mode=sort_mode)
+            if not self.runner.run_action(EnterFirstVideoAction):
+                logger.error("硬重启失败：进入第一个视频失败")
+                return False
+            self._interruptible_sleep(2)
+            # 最终确认在视频页
+            if not self._recover_to_video_page("硬重启后确认", max_back=2):
+                logger.error("硬重启失败：重启后未回到视频页")
+                return False
+        except InterruptedError:
+            raise
+        except Exception as e:
+            logger.error(f"硬重启失败：重新进入视频流异常 {e}")
+            return False
+
+        logger.info(f"✅ APP 级硬重启成功，已恢复到关键词 [{self.current_keyword}] 的视频页")
+        self._report(current_action=f"硬重启成功，已恢复执行（{self.current_keyword}）",
+                     executed_action=f"APP 硬重启：{reason}")
+        return True
+
     def _video_processing_timed_out(self, started_at):
         max_seconds = float(self.config.get('crawler', {}).get('max_seconds_per_video', 90))
         if time.time() - started_at > max_seconds:
@@ -1051,6 +937,9 @@ class TikTokTaskFlow:
         max_videos = self.config.get('crawler', {}).get('max_videos_per_keyword', 10) # 默认刷10个测试
         max_daily_videos = self.config.get('crawler', {}).get('max_daily_videos', 100)
         recovery_failures = 0
+        # APP 级硬重启失败计数：连续 2 次硬重启失败 → sys.exit 让 supervisor 接管
+        hard_reset_failures = 0
+        MAX_HARD_RESET_FAILURES = 2
 
         while video_count < max_videos:
             self._check_stop()
@@ -1074,8 +963,20 @@ class TikTokTaskFlow:
             if not self._recover_to_video_page("提取视频信息前", max_back=3):
                 recovery_failures += 1
                 if recovery_failures >= 3 or not self._reset_and_reenter_video_flow("提取视频信息前恢复失败"):
-                    logger.warning("当前不在视频页，连续恢复失败，停止当前关键词的视频循环")
-                    break
+                    # Level 2 失败 → 触发 Level 2.5 APP 级硬重启
+                    if not self._hard_reset_app("提取视频信息前-Level2失败"):
+                        hard_reset_failures += 1
+                        if hard_reset_failures >= MAX_HARD_RESET_FAILURES:
+                            logger.critical(f"🔥 连续 {hard_reset_failures} 次硬重启失败，主动退出由 supervisor 接管")
+                            self._report(current_action=f"系统严重故障，已触发进程级重启")
+                            import sys
+                            sys.exit(1)
+                        logger.warning(f"硬重启失败 ({hard_reset_failures}/{MAX_HARD_RESET_FAILURES})，停止当前关键词")
+                        break
+                    # 硬重启成功，重置计数器继续当前关键词
+                    recovery_failures = 0
+                    hard_reset_failures = 0
+                    continue
                 continue
 
             stable, link_info = self._run_feature_safely(
@@ -1086,8 +987,19 @@ class TikTokTaskFlow:
             if not stable:
                 recovery_failures += 1
                 if recovery_failures >= 3 or not self._reset_and_reenter_video_flow("提取视频信息后恢复失败"):
-                    logger.warning("提取视频信息后连续恢复失败，停止当前关键词的视频循环")
-                    break
+                    # Level 2 失败 → 触发 Level 2.5 APP 级硬重启
+                    if not self._hard_reset_app("提取视频信息后-Level2失败"):
+                        hard_reset_failures += 1
+                        if hard_reset_failures >= MAX_HARD_RESET_FAILURES:
+                            logger.critical(f"🔥 连续 {hard_reset_failures} 次硬重启失败，主动退出由 supervisor 接管")
+                            self._report(current_action=f"系统严重故障，已触发进程级重启")
+                            import sys
+                            sys.exit(1)
+                        logger.warning(f"硬重启失败 ({hard_reset_failures}/{MAX_HARD_RESET_FAILURES})，停止当前关键词")
+                        break
+                    recovery_failures = 0
+                    hard_reset_failures = 0
+                    continue
                 continue
             recovery_failures = 0
 
@@ -1177,10 +1089,22 @@ class TikTokTaskFlow:
             if not self._recover_to_video_page("滑动下一个视频前", max_back=4):
                 recovery_failures += 1
                 if recovery_failures >= 3 or not self._reset_and_reenter_video_flow("滑动前恢复失败"):
-                    logger.warning("滑动前连续恢复失败，停止当前关键词的视频循环")
-                    break
+                    # Level 2 失败 → 触发 Level 2.5 APP 级硬重启
+                    if not self._hard_reset_app("滑动前-Level2失败"):
+                        hard_reset_failures += 1
+                        if hard_reset_failures >= MAX_HARD_RESET_FAILURES:
+                            logger.critical(f"🔥 连续 {hard_reset_failures} 次硬重启失败，主动退出由 supervisor 接管")
+                            self._report(current_action=f"系统严重故障，已触发进程级重启")
+                            import sys
+                            sys.exit(1)
+                        logger.warning(f"硬重启失败 ({hard_reset_failures}/{MAX_HARD_RESET_FAILURES})，停止当前关键词")
+                        break
+                    recovery_failures = 0
+                    hard_reset_failures = 0
+                    continue
                 continue
             recovery_failures = 0
+            hard_reset_failures = 0  # 正常滑动成功，重置硬重启失败计数
 
             # 随机行为模拟：小概率快速划过（不执行互动）
             if not BehaviorRandomizer.maybe_fast_scroll(self.runner.device):

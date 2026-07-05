@@ -519,33 +519,31 @@ class BehaviorRandomizer:
     @staticmethod
     def maybe_browse_home_feed(device, probability=0.03):
         """
-        小概率切到首页推荐流浏览（模拟真人非任务行为）
+        小概率在当前视频流内多滑几个视频（模拟真人浏览行为）。
+        注意：不再切到首页推荐流——历史版本中此操作会永久离开搜索结果流，
+        且 back 后无法可靠返回搜索视频页，导致任务跑偏到首页刷推荐视频。
+        改为在当前流内多划视频，同样能达到防风控的"随机浏览"效果。
+        返回 True 表示执行了额外滑动，调用方应跳过本轮正常滑动。
         """
-        # 极速测试模式：跳过所有随机行为
         if BehaviorRandomizer._turbo_enabled:
             return False
         if random.random() < probability:
-            logger.info("模拟行为: 切到首页推荐流浏览")
+            logger.info("模拟行为: 在当前流内多滑几个视频（替代首页浏览，防止跑偏）")
             try:
-                device.press("back")
-                HumanSleep.sleep('normal')
-                # 点击首页 tab
-                home_tab = device.xpath('//*[@text="首页"]')
-                if home_tab.exists(timeout=2):
-                    home_tab.click()
-                    HumanSleep.sleep('video_stay')
-                    # 随机刷 2-4 个推荐视频
-                    for _ in range(random.randint(2, 4)):
-                        w, h = device.window_size()
-                        HumanGesture.human_swipe(device,
-                                                 w // 2 + random.randint(-20, 20),
-                                                 int(h * 0.7),
-                                                 w // 2 + random.randint(-20, 20),
-                                                 int(h * 0.3))
-                        HumanSleep.sleep('video_stay')
-                    logger.info("推荐流浏览完毕，返回搜索")
+                w, h = device.window_size()
+                extra_swipes = random.randint(1, 2)
+                for _ in range(extra_swipes):
+                    HumanGesture.human_swipe(device,
+                                             w // 2 + random.randint(-20, 20),
+                                             int(h * 0.7),
+                                             w // 2 + random.randint(-20, 20),
+                                             int(h * 0.3))
+                    HumanSleep.sleep('fast', custom_range=(0.8, 1.5))
+                logger.info(f"随机多划 {extra_swipes} 个视频完成")
+                return True
             except Exception as e:
-                logger.debug(f"浏览首页推荐流异常: {e}")
+                logger.debug(f"随机多划视频异常: {e}")
+        return False
 
     @staticmethod
     def maybe_pause_and_think(probability=0.04):
