@@ -67,7 +67,7 @@ class DashboardPage(BasePage):
             [
                 "时间", "关键词", "视频ID", "博主粉丝", "停留时长",
                 "处理状态", "点赞", "关注",
-                "视频评论",       # 模块③：智能 对视频本身的评论
+                "视频评论",       # 模块③：智能对视频本身的评论
                 "意向评论",       # 模块④触发原因：识别到的意向评论
                 "楼中楼回复",     # 模块④：对意向评论的回复
                 "博主私信",       # 模块①：给博主私信
@@ -215,7 +215,7 @@ class DashboardPage(BasePage):
             }
             for col, text in text_cells.items():
                 item = QTableWidgetItem(text)
-                # 长文本字段添加完整内容 tooltip，方便客户查看 智能 实际说了什么
+                # 长文本字段添加完整内容 tooltip，方便客户查看 智能实际说了什么
                 if col == 8 and zhineng_reply:        # 视频评论
                     item.setToolTip(zhineng_reply)
                 elif col == 9 and intent_comment: # 意向评论
@@ -292,7 +292,7 @@ class DashboardPage(BasePage):
             "<p>此操作将<b style='color:#ef4444'>永久清空</b>今日所有操作记录，包括：</p>"
             "<p>· 8 项 KPI 指标计数<br>"
             "· 详细操作记录(视频评论、楼中楼回复、私信记录等)<br>"
-            "· 智能 对话内容</p>"
+            "· 智能对话内容</p>"
             "<p><b>不影响</b>历史日期数据、关键词配置、设备连接。</p>"
             "<p>确定要继续吗？</p>",
             QMessageBox.Yes | QMessageBox.No,

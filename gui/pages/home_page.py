@@ -141,8 +141,8 @@ class HomePage(BasePage):
             metric_layout.addLayout(row)
         self.content_layout.addWidget(metric_card)
 
-        # ====== 卡片2：智能 矩阵品牌综合指数（环形仪表盘） ======
-        index_card, index_layout = make_card_frame("智能 矩阵品牌综合指数")
+        # ====== 卡片2：智能矩阵品牌综合指数（环形仪表盘） ======
+        index_card, index_layout = make_card_frame("智能矩阵品牌综合指数")
         self.ring = RingGauge()
         index_layout.addWidget(self.ring)
         self.content_layout.addWidget(index_card)
@@ -276,7 +276,7 @@ class HomePage(BasePage):
     @staticmethod
     def _load_yesterday() -> dict:
         """从 QSettings 加载昨日快照。键名按日期区分。"""
-        s = QSettings("QianBanAI", "HomeStats")
+        s = QSettings("QianBan", "HomeStats")
         today = date.today().isoformat()
         yesterday_key = f"snapshot_{today}"
         raw = s.value(yesterday_key, "")
@@ -291,7 +291,7 @@ class HomePage(BasePage):
     @staticmethod
     def _save_today_snapshot(current: dict):
         """持久化今日末次快照（按日期键存储，次日读取即得昨日基线）。"""
-        s = QSettings("QianBanAI", "HomeStats")
+        s = QSettings("QianBan", "HomeStats")
         today = date.today().isoformat()
         import json as _json
         s.setValue(f"snapshot_{today}", _json.dumps(current))
