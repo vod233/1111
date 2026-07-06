@@ -51,12 +51,12 @@ def main() -> int:
     ssh.connect(HOST, port=PORT, username=USER, password=PASS, timeout=20)
     print("已连接")
 
-    # 0. 先查看现有 Nginx 配置（了解 social-ai-credit-api 怎么反代的）
-    step(ssh, "0a", "查看现有 Nginx 配置（找 social-ai-credit-api 反代规则）",
-         "grep -rl 'social-ai-credit-api' /etc/nginx/ /www/server/panel/vhost/nginx/ 2>/dev/null | head -5")
+    # 0. 先查看现有 Nginx 配置（了解 social-zhineng-credit-api 怎么反代的）
+    step(ssh, "0a", "查看现有 Nginx 配置（找 social-zhineng-credit-api 反代规则）",
+         "grep -rl 'social-zhineng-credit-api' /etc/nginx/ /www/server/panel/vhost/nginx/ 2>/dev/null | head -5")
     step(ssh, "0b", "查看 lcjx.yun 站点 Nginx 配置位置",
          "find /www/server/panel/vhost/nginx/ -name '*lcjx*' 2>/dev/null; ls /www/server/panel/vhost/nginx/ 2>/dev/null | head -20")
-    step(ssh, "0c", "查看现有 social-ai-credit-api 服务部署方式",
+    step(ssh, "0c", "查看现有 social-zhineng-credit-api 服务部署方式",
          "ls -la /www/wwwroot/CloudSever.lcjx.yun/ 2>/dev/null; systemctl list-units --type=service | grep -i social 2>/dev/null")
 
     # 1. 创建 systemd 服务文件

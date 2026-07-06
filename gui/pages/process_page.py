@@ -22,7 +22,7 @@ class ProcessPage(BasePage):
     def __init__(self, parent=None):
         super().__init__(
             title="🚀 流程控制",
-            subtitle="确保配置保存完毕且已选中AI员工后，可在此开始或结束任务。",
+            subtitle="确保配置保存完毕且已选中智能员工后，可在此开始或结束任务。",
             parent=parent,
         )
         self._action_worker = None   # 动作请求 worker（POST start/stop）
@@ -159,7 +159,7 @@ class ProcessPage(BasePage):
         """
         selected = app_state().selected_devices
         if not selected:
-            self.set_status("请先在AI员工管理页选择控制设备", "warning")
+            self.set_status("请先在智能员工管理页选择控制设备", "warning")
             return
         # 重入保护：上一个动作请求或轮询仍在运行时忽略
         if self._action_worker is not None:
@@ -346,7 +346,7 @@ class ProcessPage(BasePage):
                 pass
         reply = QMessageBox.warning(
             self, "确认结束任务",
-            "结束任务将立即中断当前正在执行的所有 AI 员工操作。\n\n确定要结束任务吗？",
+            "结束任务将立即中断当前正在执行的所有 智能员工操作。\n\n确定要结束任务吗？",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )

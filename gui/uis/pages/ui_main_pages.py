@@ -1,6 +1,6 @@
 # ///////////////////////////////////////////////////////////////
 #
-# 抖音AI群控 - PySide6 业务页装载器
+# 抖音智能群控 - PySide6 业务页装载器
 # 11 个页面容器（QStackedWidget），具体业务 widget 由
 # setup_main_window.py 在 setup_gui() 末尾实例化并 addWidget
 #
@@ -33,15 +33,15 @@ class Ui_MainPages(object):
         # 每个页面提供一个 QVBoxLayout 供业务 widget 注入
         self.page_names = [
             "page_home",        # 1. 首页
-            "page_devices",     # 2. AI员工群控管理
-            "page_search",      # 3. AI搜索控制大模型
-            "page_functions",   # 4. AI功能自主选项
-            "page_intent",      # 5. AI深度挖掘客户
-            "page_message",     # 6. AI员工话术私信调整
-            "page_process",     # 7. AI一键控制开关
-            "page_strategy",    # 8. AI员工工作调整台
-            "page_monitor",     # 9. AI员工工作动向
-            "page_dashboard",   # 10. AI获客面板员工走向
+            "page_devices",     # 2. 智能员工群控管理
+            "page_search",      # 3. 智能搜索控制大模型
+            "page_functions",   # 4. 智能功能自主选项
+            "page_intent",      # 5. 智能深度挖掘客户
+            "page_message",     # 6. 智能员工话术私信调整
+            "page_process",     # 7. 智能一键控制开关
+            "page_strategy",    # 8. 智能员工工作调整台
+            "page_monitor",     # 9. 智能员工工作动向
+            "page_dashboard",   # 10. 智能获客面板员工走向
             "page_video",       # 11. 视频处理设置
             "page_settings",    # 12. 系统设置
         ]

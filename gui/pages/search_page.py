@@ -33,11 +33,11 @@ def _sort_toggle_qss() -> str:
 
 
 class SearchPage(BasePage):
-    """AI搜索基础控制页。"""
+    """智能搜索基础控制页。"""
 
     def __init__(self, parent=None):
         super().__init__(
-            title="AI搜索基础控制",
+            title="智能搜索基础控制",
             subtitle="配置搜索行业关键词（越精准越细分越好）。",
             parent=parent,
         )

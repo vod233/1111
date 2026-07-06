@@ -1,7 +1,7 @@
-# AI 自主功能 4 选项组合 Bug 审查与修复计划书
+# 智能 自主功能 4 选项组合 Bug 审查与修复计划书
 
 > 审查日期：2026-06-29
-> 审查范围：AI 自主功能 4 选项的 15 种排列组合（C(4,1)+C(4,2)+C(4,3)+C(4,4) = 4+6+4+1 = 15）
+> 审查范围：智能 自主功能 4 选项的 15 种排列组合（C(4,1)+C(4,2)+C(4,3)+C(4,4) = 4+6+4+1 = 15）
 > 模式：仅审查代码，未执行实机测试，未修改任何代码
 
 ---
@@ -14,8 +14,8 @@
 |------|--------|----------|----------|
 | **L** | `enable_like` | 点赞（B.1） | task_runner.py:657 |
 | **F** | `enable_author_follow` | 进入作者主页→粉丝数判断→关注→私信（B.2，含子选项 `enable_private_message`） | task_runner.py:686 |
-| **V** | `enable_video_comment` | AI 生成评论并发布（B.3） | task_runner.py:736 |
-| **C** | `enable_comment_lead` | 打开评论区→AI 识别意向评论→楼中楼回复（B.4，含子选项 `enable_comment_lead_pm` 触发 B.5） | task_runner.py:786 |
+| **V** | `enable_video_comment` | 智能 生成评论并发布（B.3） | task_runner.py:736 |
+| **C** | `enable_comment_lead` | 打开评论区→智能 识别意向评论→楼中楼回复（B.4，含子选项 `enable_comment_lead_pm` 触发 B.5） | task_runner.py:786 |
 
 ### 1.2 执行顺序（固定，不可配置）
 
@@ -188,7 +188,7 @@ C 完成 → video_page（依赖 _close_comment_section 关闭评论区 + 外部
 
 #### BUG-12: 文档描述的 PipelineExecutor 与实际代码不符
 
-- **文件**: `AI员工全功能链路详解.md` 描述了 `dy/pipeline.py:63` 的 PipelineExecutor，但实际不存在该文件。4 个步骤的执行逻辑直接内联在 task_runner.py 的 `_video_loop` 中。
+- **文件**: `智能员工全功能链路详解.md` 描述了 `dy/pipeline.py:63` 的 PipelineExecutor，但实际不存在该文件。4 个步骤的执行逻辑直接内联在 task_runner.py 的 `_video_loop` 中。
 - **影响**: 开发者按文档排查时找不到对应代码
 
 #### BUG-13: B.3 与 B.4 共享 comment 配额但无协调
@@ -332,7 +332,7 @@ if self.anti.can_do('comment') and self._probability_allows('comment_lead'):
 
 #### FIX-12: 更新文档或抽取真实 PipelineExecutor（修复 BUG-12）
 
-**方案**: 要么更新 `AI员工全功能链路详解.md` 使其与 task_runner.py 的实际实现一致，要么将 `_video_loop` 中的管道逻辑抽取为独立的 `PipelineExecutor` 类。
+**方案**: 要么更新 `智能员工全功能链路详解.md` 使其与 task_runner.py 的实际实现一致，要么将 `_video_loop` 中的管道逻辑抽取为独立的 `PipelineExecutor` 类。
 
 #### FIX-13: B.3/B.4 comment 配额协调（修复 BUG-13）
 
@@ -378,7 +378,7 @@ if self.anti.can_do('comment') and self._probability_allows('comment_lead'):
 | 视频循环主入口 | task_runner.py | 561 |
 | B.1 点赞 | task_runner.py | 657-678 |
 | B.2 关注+私信 | task_runner.py | 680-728 |
-| B.3 AI视频评论 | task_runner.py | 730-777 |
+| B.3 智能视频评论 | task_runner.py | 730-777 |
 | B.4 评论区截流 | task_runner.py | 779-827 |
 | B.5 楼中楼私信 | task_runner.py | 331-419 |
 | `_run_feature_safely` | task_runner.py | 302-329 |

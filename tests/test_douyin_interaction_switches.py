@@ -50,7 +50,7 @@ class FakeDB:
         self.interactions.append(action_type)
         return True
 
-    def save_ai_reply(self, *args, **kwargs):
+    def save_zhineng_reply(self, *args, **kwargs):
         return True
 
 

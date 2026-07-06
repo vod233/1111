@@ -101,16 +101,16 @@ class MainWindow(QMainWindow):
 
         # btn_id → 标题栏动态页名（品牌 logo 始终保留，页名随切换变化）
         page_name_map = {
-            "btn_home": "千伴AI员工",
-            "btn_devices": "AI员工群控管理",
-            "btn_search": "AI搜索控制大模型",
-            "btn_functions": "AI功能自主选项",
-            "btn_intent": "AI深度挖掘客户",
-            "btn_message": "AI员工话术私信调整",
-            "btn_process": "AI一键控制开关",
-            "btn_strategy": "AI员工工作调整台",
-            "btn_monitor": "AI员工工作动向",
-            "btn_dashboard": "AI获客面板员工走向",
+            "btn_home": "千伴智能员工",
+            "btn_devices": "智能员工群控管理",
+            "btn_search": "智能搜索控制大模型",
+            "btn_functions": "智能功能自主选项",
+            "btn_intent": "智能深度挖掘客户",
+            "btn_message": "智能员工话术私信调整",
+            "btn_process": "智能一键控制开关",
+            "btn_strategy": "智能员工工作调整台",
+            "btn_monitor": "智能员工工作动向",
+            "btn_dashboard": "智能获客面板员工走向",
             "btn_video": "视频处理设置",
             "btn_settings": "系统设置",
         }

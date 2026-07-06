@@ -39,7 +39,7 @@ def _get_pg_conn():
 
 # 所有字段（按 SQLiteDBManager 的建表 + 扩展字段）
 ALL_COLUMNS = [
-    "id", "video_id", "keyword", "note_title", "ai_reply", "url",
+    "id", "video_id", "keyword", "note_title", "zhineng_reply", "url",
     "liked", "commented", "followed", "private_messaged", "created_at",
     "video_index", "keyword_index", "process_status", "skip_reason",
     "stay_duration", "long_watch", "recovery_attempts",
@@ -86,7 +86,7 @@ def migrate_table(sqlite_path, table_name, pg_conn, dry_run=False):
             video_id TEXT NOT NULL,
             keyword TEXT,
             note_title TEXT DEFAULT '',
-            ai_reply TEXT DEFAULT '',
+            zhineng_reply TEXT DEFAULT '',
             url TEXT,
             liked INTEGER DEFAULT 0,
             commented INTEGER DEFAULT 0,

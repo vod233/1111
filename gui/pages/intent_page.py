@@ -1,4 +1,4 @@
-"""AI深度抓取意向关键词页：配置意向触发词与 AI 人格。"""
+"""智能深度抓取意向关键词页：配置意向触发词与 智能人格。"""
 from PySide6.QtWidgets import QHBoxLayout
 
 from .common import (
@@ -9,12 +9,12 @@ from .common import (
 
 
 class IntentPage(BasePage):
-    """AI深度抓取意向关键词页。"""
+    """智能深度抓取意向关键词页。"""
 
     def __init__(self, parent=None):
         super().__init__(
-            title="AI深度抓取意向关键词",
-            subtitle="设置评论区出现后AI识别抓取意向客户的触发词。",
+            title="智能深度抓取意向关键词",
+            subtitle="设置评论区出现后智能识别抓取意向客户的触发词。",
             parent=parent,
         )
         self._config = {}
@@ -23,8 +23,8 @@ class IntentPage(BasePage):
         self._load_config()
 
     def _build_ui(self):
-        # 卡片1：AI 人格选择
-        card1, card1_layout = make_card_frame("AI 人格选择")
+        # 卡片1：智能人格选择
+        card1, card1_layout = make_card_frame("智能人格选择")
         self.persona_group, self.persona_btn_group, self.persona_radios = \
             make_radio_group(
                 options=[
@@ -58,8 +58,8 @@ class IntentPage(BasePage):
         data = api_get("/config", params={"platform": "douyin"})
         if data.get("success"):
             self._config = data.get("config", {}) or {}
-            # AI 人格
-            persona = self._config.get("ai_persona")
+            # 智能人格
+            persona = self._config.get("zhineng_persona")
             if persona:
                 for rb in self.persona_radios:
                     if rb.property("value") == persona:
@@ -100,7 +100,7 @@ class IntentPage(BasePage):
         payload = dict(latest)
         checked = self.persona_btn_group.checkedButton()
         if checked is not None:
-            payload["ai_persona"] = checked.property("value")
+            payload["zhineng_persona"] = checked.property("value")
         text = self.keywords_edit.text().strip()
         kws = [k.strip() for k in text.split(",") if k.strip()]
         payload["intent_keywords"] = kws

@@ -645,21 +645,30 @@ class FollowAuthorAction(BaseAction):
             return False
 
     def _return_to_video_page(self):
-        """从作者主页/私信页稳定返回视频页。"""
-        # FIX-07: 增加 back 重试次数（2→4），覆盖 PM 后 chat→profile→video 的多层返回。
-        for attempt in range(4):
+        """从作者主页/私信页稳定返回视频页。
+
+        返回链路：私信页 → 作者主页 → 视频页（共 2 次 back）。
+        循环次数固定为 2，避免多按 back 返回到首页推荐流。
+        每次 back 后强制等待 UI 稳定，再检测视频页特征。
+        """
+        # FIX-08: 循环次数从 4 改为 2，匹配真实返回链路深度。
+        # 原因：私信页→作者主页→视频页 仅需 2 次 back，多余的 back 会返回到首页推荐流，
+        # 触发"误判至首页"问题，需 _reset_and_reenter_video_flow 重置回搜索流，代价高。
+        for attempt in range(2):
             if self._is_video_page_ready():
                 logger.info("确认已经回到视频页")
                 return True
-            logger.info(f"尝试返回视频页... ({attempt + 1}/4)")
+            logger.info(f"尝试返回视频页... ({attempt + 1}/2)")
             self.d.press("back")
+            # 强制等待 UI 稳定（不依赖 human_sleep，避免极速模式过快导致漏判）
+            time.sleep(0.5)
             self.human_sleep('normal')
 
         if self._is_video_page_ready():
             logger.info("确认已经回到视频页")
             return True
 
-        logger.warning("未能可靠确认已返回视频页")
+        logger.warning("未能可靠确认已返回视频页（2次back后仍未到视频页）")
         return False
 
 class GetCurrentVideoLinkAction(BaseAction):

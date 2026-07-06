@@ -115,57 +115,99 @@ class EnterSearchAction(BaseAction):
             return False
 
 class ApplyFiltersAction(BaseAction):
-    """打开并应用搜索结果的筛选条件"""
+    """打开并应用搜索结果的筛选条件
+
+    稳定性加固说明（v2）：
+    - 面板打开判定：从"单一 xpath"改为"多探针任一命中"，避免抖音升级后 ID 失效导致漏判
+    - 选项点击：从"单一 resource-id 定位器"改为"5 级兜底定位器列表"，按优先级依次尝试
+    - 动画等待：极速测试模式下也强制 sleep 0.4s 等待面板展开动画，避免 0.05s 检测失效
+    - 已选中判定：保留 content-desc "已选中，"前缀检测，同时支持 text 维度兜底
+    """
+
+    # 筛选面板展开动画固定等待时间（秒）。
+    # 即使极速测试模式也强制等待，避免动画未完成就检测导致漏判。
+    PANEL_ANIMATION_WAIT = 0.4
+    # 选项点击后等待状态生效的固定时间
+    OPTION_CLICK_WAIT = 0.3
 
     def _is_option_selected(self, xpath_node) -> bool:
+        """判断选项是否已选中。
+        多维度检测：content-desc "已选中，"前缀 + text "已选中"前缀 + selected 属性
+        """
         try:
             info = xpath_node.info
-            desc = info.get('contentDescription', '') or info.get('content-desc', '')
-            return desc.startswith('已选中，')
+            desc = info.get('contentDescription', '') or info.get('content-desc', '') or ''
+            text = info.get('text', '') or ''
+            if desc.startswith('已选中，') or text.startswith('已选中'):
+                return True
+            if info.get('selected', False):
+                return True
+            return False
         except Exception:
             return False
 
-    def _click_filter_option(self, option_text: str, wait_timeout: float = 2.5) -> bool:
-        container_xpath = L.filter_option_xpath(option_text)
-        target = self.d.xpath(container_xpath)
-
-        if not target.wait(timeout=wait_timeout):
-            logger.warning(f"筛选选项[{option_text}]容器未出现，尝试文本节点兜底")
-            text_node = self.d.xpath(f'//*[@text="{option_text}"]')
-            if text_node.wait(timeout=1):
+    def _wait_for_panel_open(self, timeout: float = 2.0) -> bool:
+        """多探针检测筛选面板是否已展开。任一探针命中即判定为已打开。"""
+        import time as _time
+        indicators = L.filter_panel_open_indicators()
+        start = _time.time()
+        while _time.time() - start < timeout:
+            for xpath in indicators:
                 try:
-                    text_node.click()
-                    self.human_sleep('fast')
-                    logger.info(f"已通过文本节点点击筛选选项: {option_text}")
+                    if self.d.xpath(xpath).exists:
+                        return True
+                except Exception:
+                    continue
+            _time.sleep(0.15)
+        return False
+
+    def _click_option_by_locators(self, locators: list, option_label: str, click_timeout: float = 2.0) -> bool:
+        """按优先级依次尝试多个定位器，首个命中即点击。
+        :param locators: xpath 列表（按优先级排序）
+        :param option_label: 选项标签（仅用于日志）
+        :param click_timeout: 首个定位器的等待超时
+        :return: 是否点击成功
+        """
+        for idx, xpath in enumerate(locators):
+            try:
+                node = self.d.xpath(xpath)
+                # 首个定位器给足等待时间，后续兜底定位器快速探测
+                wait_t = click_timeout if idx == 0 else 0.5
+                if not node.wait(timeout=wait_t):
+                    continue
+                # 已选中则跳过
+                if self._is_option_selected(node):
+                    logger.info(f"筛选选项[{option_label}]已是选中状态，跳过点击（定位器#{idx+1}）")
                     return True
-                except Exception as exc:
-                    logger.warning(f"文本节点点击[{option_text}]失败: {exc}")
-            return False
+                # 点击
+                node.click()
+                logger.info(f"已点击筛选选项[{option_label}]（定位器#{idx+1} 命中）")
+                # 固定等待状态生效（不依赖 human_sleep，避免极速模式过快）
+                time.sleep(self.OPTION_CLICK_WAIT)
+                # 二次确认选中状态
+                for _ in range(6):
+                    time.sleep(0.15)
+                    if self._is_option_selected(self.d.xpath(xpath)):
+                        logger.info(f"✓ 已确认选中: {option_label}")
+                        return True
+                # 选中状态未确认但点击已执行，仍认为成功（部分版本不更新 content-desc）
+                logger.warning(f"⚠️ [{option_label}]点击后未确认选中状态，按成功处理")
+                return True
+            except Exception as exc:
+                logger.debug(f"定位器#{idx+1}点击[{option_label}]异常: {exc}")
+                continue
+        logger.warning(f"所有定位器均未命中筛选选项[{option_label}]")
+        return False
 
-        if self._is_option_selected(target):
-            logger.info(f"筛选选项[{option_text}]已经是选中状态，跳过点击")
-            return True
+    def _click_filter_option(self, option_text: str, wait_timeout: float = 2.0) -> bool:
+        """点击筛选选项（多定位器兜底版）"""
+        locators = L.filter_option_locators(option_text)
+        return self._click_option_by_locators(locators, option_text, wait_timeout)
 
-        try:
-            target.click()
-            logger.info(f"已点击筛选选项容器: {option_text}")
-        except Exception as exc:
-            logger.warning(f"点击筛选选项容器[{option_text}]异常: {exc}")
-            return False
-
-        self.human_sleep('fast')
-
-        selected_confirmed = False
-        for _ in range(8):
-            self.human_sleep('fast')
-            if self._is_option_selected(self.d.xpath(container_xpath)):
-                selected_confirmed = True
-                break
-        if selected_confirmed:
-            logger.info(f"✓ 已确认选中: {option_text}")
-        else:
-            logger.warning(f"⚠️ 点击后未能确认[{option_text}]选中状态")
-        return selected_confirmed
+    def _click_unseen_option(self) -> bool:
+        """点击"还未看过"选项（多定位器兜底版）"""
+        locators = L.filter_unseen_locators()
+        return self._click_option_by_locators(locators, "还未看过", 1.5)
 
     def execute(self, sort_mode: str = None):
         # 兼容 BaseAction 动态属性传递：run_action(sort_mode=xxx) 会把 sort_mode
@@ -178,67 +220,80 @@ class ApplyFiltersAction(BaseAction):
         sort_text = "最多点赞" if sort_mode == "most_liked" else "最新发布"
         logger.info(f">>> 自动化配对成功：模式[{sort_mode}] -> 点击按钮[{sort_text}] <<<")
 
+        # ===== Step 1: 定位筛选按钮（多定位器兜底）=====
         filter_btn = self.d.xpath(L.FILTER_PANEL_BTN)
         if not filter_btn.wait(timeout=4):
-            logger.warning("未找到筛选按钮，无法设置排序工作流")
-            return False
+            logger.warning("筛选按钮主定位器未命中，尝试兜底定位器")
+            filter_btn = self.d.xpath(L.FILTER_PANEL_BTN_FALLBACK)
+            if not filter_btn.wait(timeout=2):
+                logger.error("未找到筛选按钮，无法设置排序工作流")
+                return False
 
         bounds = filter_btn.info['bounds']
         cx = int((bounds['left'] + bounds['right']) / 2)
         cy = int((bounds['top'] + bounds['bottom']) / 2)
 
-        for attempt in range(2):
+        # ===== Step 2: 点击筛选按钮 + 多探针检测面板打开（最多重试 3 次）=====
+        panel_opened = False
+        for attempt in range(3):
             self.human_click(cx, cy)
-            self.human_sleep('normal')
-            if self.d.xpath(L.filter_option_xpath(sort_text)).wait(timeout=1.5):
-                logger.info("筛选面板已打开")
+            # 强制等待面板展开动画（即使极速测试模式也等待）
+            time.sleep(self.PANEL_ANIMATION_WAIT)
+            if self._wait_for_panel_open(timeout=1.5):
+                logger.info(f"筛选面板已打开（尝试 {attempt+1}/3）")
+                panel_opened = True
                 break
-            if self.d.xpath(L.FILTER_SORT_PANEL_INDICATOR).wait(timeout=1):
-                logger.info("筛选面板已打开（通过排序指示器确认）")
-                break
-            logger.info(f"等待筛选面板打开... (尝试 {attempt+1}/2)")
-        else:
-            logger.warning("筛选面板未能打开，尝试继续")
+            logger.warning(f"筛选面板未打开，重试 (尝试 {attempt+1}/3)")
 
+        if not panel_opened:
+            logger.error("筛选面板 3 次重试均未打开，放弃筛选")
+            return False
+
+        # ===== Step 3: 点击排序选项（多定位器兜底）=====
         sort_clicked = self._click_filter_option(sort_text)
 
-        unseen_btn_xpath = L.FILTER_UNSEEN_BTN
-        unseen_container = self.d.xpath(unseen_btn_xpath)
-        if unseen_container.wait(timeout=1.5):
-            if not self._is_option_selected(unseen_container):
-                try:
-                    unseen_container.click()
-                    self.human_sleep('fast')
-                    logger.info("已点击选择: 还未看过")
-                except Exception as exc:
-                    logger.warning(f"点击[还未看过]异常: {exc}")
-            else:
-                logger.info("[还未看过]已是选中状态，跳过")
-        else:
-            unseen_text = self.d.xpath('//*[@text="还未看过"]')
-            if unseen_text.wait(timeout=1):
-                try:
-                    unseen_text.click()
-                    self.human_sleep('fast')
-                    logger.info("已通过文本节点点击: 还未看过")
-                except Exception:
-                    pass
+        # ===== Step 4: 点击"还未看过"选项（多定位器兜底）=====
+        unseen_clicked = self._click_unseen_option()
+        if not unseen_clicked:
+            logger.warning("未观看选项未能点击，继续执行（非致命）")
 
+        # ===== Step 5: 关闭筛选面板 =====
         self.human_sleep('normal')
 
-        if self.d.xpath(L.FILTER_SORT_PANEL_INDICATOR).exists:
+        # 尝试方式1：点击面板外区域收起
+        panel_still_open = False
+        try:
+            # 用多探针检测面板是否仍打开
+            for xpath in L.filter_panel_open_indicators():
+                if self.d.xpath(xpath).exists:
+                    panel_still_open = True
+                    break
+        except Exception:
+            pass
+
+        if panel_still_open:
             logger.info("面板仍打开，点击外部区域收起")
             w, h = self.d.window_size()
             self.human_click(int(w * 0.5), int(h * 0.3), jitter_range=10)
-            self.human_sleep('normal')
+            time.sleep(self.PANEL_ANIMATION_WAIT)
 
+        # 尝试方式2：再次点击筛选按钮切换面板状态（兜底）
         start_wait = time.time()
         while time.time() - start_wait < 5:
-            if not self.d.xpath(L.FILTER_SORT_PANEL_INDICATOR).exists:
+            still_open = False
+            try:
+                for xpath in L.filter_panel_open_indicators():
+                    if self.d.xpath(xpath).exists:
+                        still_open = True
+                        break
+            except Exception:
+                pass
+            if not still_open:
                 break
             self.human_click(cx, cy)
-            self.human_sleep('fast')
+            time.sleep(self.OPTION_CLICK_WAIT)
 
+        # ===== Step 6: 确认回到搜索结果页 =====
         if self.d.xpath(L.VIDEO_TAB).wait(timeout=1):
             pass
 

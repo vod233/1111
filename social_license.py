@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 import requests
 
 
-DEFAULT_LICENSE_SERVER_URL = "https://lcjx.yun/social-ai-credit-api"
+DEFAULT_LICENSE_SERVER_URL = "https://lcjx.yun/social-zhineng-credit-api"
 REQUEST_TIMEOUT = 20
 APP_VERSION = "socialautoagent-desktop"
 
@@ -119,18 +119,18 @@ def verify_license(license_key: str, server_url: str = DEFAULT_LICENSE_SERVER_UR
 
 
 class CloudAIClient:
-    def __init__(self, ai_config: Optional[dict] = None, platform: str = ""):
-        self.ai_config = ai_config or {}
-        license_config = self.ai_config.get("license") if isinstance(self.ai_config.get("license"), dict) else {}
+    def __init__(self, zhineng_config: Optional[dict] = None, platform: str = ""):
+        self.zhineng_config = zhineng_config or {}
+        license_config = self.zhineng_config.get("license") if isinstance(self.zhineng_config.get("license"), dict) else {}
         self.license_key = (
-            self.ai_config.get("license_key")
+            self.zhineng_config.get("license_key")
             or license_config.get("key")
             or license_config.get("license_key")
             or ""
         ).strip()
         self.server_url = normalize_server_url(
-            self.ai_config.get("license_server_url")
-            or self.ai_config.get("cloud_base_url")
+            self.zhineng_config.get("license_server_url")
+            or self.zhineng_config.get("cloud_base_url")
             or license_config.get("server_url")
             or DEFAULT_LICENSE_SERVER_URL
         )
@@ -141,7 +141,7 @@ class CloudAIClient:
 
     def post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         if not self.license_key:
-            raise LicenseError("未配置授权码，无法调用云端 AI")
+            raise LicenseError("未配置授权码，无法调用云端 智能")
 
         url = f"{self.server_url}/{path.lstrip('/')}"
         body = dict(payload)
@@ -155,11 +155,11 @@ class CloudAIClient:
                 timeout=REQUEST_TIMEOUT,
             )
         except requests.RequestException as exc:
-            raise LicenseError(f"云端 AI 连接失败: {exc}") from exc
+            raise LicenseError(f"云端 智能 连接失败: {exc}") from exc
 
         if not resp.ok:
             raise LicenseError(_parse_error(resp))
         data = resp.json()
         if not data.get("success"):
-            raise LicenseError(data.get("message") or "云端 AI 调用失败")
+            raise LicenseError(data.get("message") or "云端 智能 调用失败")
         return data

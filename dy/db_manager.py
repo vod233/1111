@@ -49,7 +49,7 @@ class SQLiteDBManager:
                         video_id TEXT NOT NULL,
                         keyword TEXT,
                         note_title TEXT DEFAULT '',
-                        ai_reply TEXT DEFAULT '',
+                        zhineng_reply TEXT DEFAULT '',
                         url TEXT,
                         liked INTEGER DEFAULT 0,
                         commented INTEGER DEFAULT 0,
@@ -76,8 +76,8 @@ class SQLiteDBManager:
 
         if "note_title" not in existing_columns:
             cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN note_title TEXT DEFAULT ''")
-        if "ai_reply" not in existing_columns:
-            cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN ai_reply TEXT DEFAULT ''")
+        if "zhineng_reply" not in existing_columns:
+            cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN zhineng_reply TEXT DEFAULT ''")
         if "private_messaged" not in existing_columns:
             cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN private_messaged INTEGER DEFAULT 0")
         # 执行过程详细字段（v2 扩展，便于前端透明展示每条视频的处理过程）
@@ -89,7 +89,7 @@ class SQLiteDBManager:
             "stay_duration": "REAL DEFAULT 0",             # 实际停留时长(秒)
             "long_watch": "INTEGER DEFAULT 0",             # 是否触发长停留
             "recovery_attempts": "INTEGER DEFAULT 0",      # 状态恢复尝试次数
-            "intent_comment": "TEXT DEFAULT ''",           # AI识别到的意向评论文本
+            "intent_comment": "TEXT DEFAULT ''",           # 智能识别到的意向评论文本
             "lead_reply": "TEXT DEFAULT ''",               # 楼中楼回复内容
             "lead_sent": "INTEGER DEFAULT 0",              # 楼中楼是否发送成功
             "lead_pm_sent": "INTEGER DEFAULT 0",           # 楼中楼回复后私信评论者是否成功
@@ -135,8 +135,8 @@ class SQLiteDBManager:
             logger.error(f"记录视频失败: {e}")
             return False
 
-    def save_ai_reply(self, video_id, note_title="", ai_reply=""):
-        """保存标题和 AI 回复，便于数据看板展示。"""
+    def save_zhineng_reply(self, video_id, note_title="", zhineng_reply=""):
+        """保存标题和 智能 回复，便于数据看板展示。"""
         table_name = self._ensure_table()
         try:
             with self._get_connection() as conn:
@@ -144,13 +144,13 @@ class SQLiteDBManager:
                 cursor.execute(f'''
                     UPDATE {table_name}
                     SET note_title = COALESCE(NULLIF(?, ''), note_title),
-                        ai_reply = COALESCE(NULLIF(?, ''), ai_reply)
+                        zhineng_reply = COALESCE(NULLIF(?, ''), zhineng_reply)
                     WHERE video_id = ?
-                ''', (note_title, ai_reply, video_id))
+                ''', (note_title, zhineng_reply, video_id))
                 conn.commit()
                 return cursor.rowcount > 0
         except Exception as e:
-            logger.error(f"保存标题与 AI 回复失败: {e}")
+            logger.error(f"保存标题与 智能 回复失败: {e}")
             return False
 
     def update_interaction(self, video_id, action_type):
@@ -365,7 +365,7 @@ class SQLiteDBManager:
                 cursor = conn.cursor()
                 cursor.execute(f'''
                     SELECT
-                        video_id, keyword, note_title, ai_reply, url,
+                        video_id, keyword, note_title, zhineng_reply, url,
                         liked, commented, followed, private_messaged, created_at,
                         video_index, keyword_index, process_status, skip_reason,
                         stay_duration, long_watch, recovery_attempts,
@@ -382,7 +382,7 @@ class SQLiteDBManager:
                         "video_id": row[0],
                         "keyword": row[1],
                         "note_title": row[2] or "",
-                        "ai_reply": row[3] or "",
+                        "zhineng_reply": row[3] or "",
                         "url": row[4],
                         "liked": bool(row[5]),
                         "commented": bool(row[6]),

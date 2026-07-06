@@ -103,7 +103,7 @@ class PostgresDBManager:
                         video_id TEXT NOT NULL,
                         keyword TEXT,
                         note_title TEXT DEFAULT '',
-                        ai_reply TEXT DEFAULT '',
+                        zhineng_reply TEXT DEFAULT '',
                         url TEXT,
                         liked INTEGER DEFAULT 0,
                         commented INTEGER DEFAULT 0,
@@ -183,20 +183,20 @@ class PostgresDBManager:
             logger.error(f"记录视频失败: {e}")
             return False
 
-    def save_ai_reply(self, video_id, note_title="", ai_reply=""):
-        """保存标题和 AI 回复，便于数据看板展示。"""
+    def save_zhineng_reply(self, video_id, note_title="", zhineng_reply=""):
+        """保存标题和 智能 回复，便于数据看板展示。"""
         table_name = self._ensure_table()
         try:
             with self._get_cursor() as cur:
                 cur.execute(f'''
                     UPDATE {table_name}
                     SET note_title = COALESCE(NULLIF(%s, ''), note_title),
-                        ai_reply = COALESCE(NULLIF(%s, ''), ai_reply)
+                        zhineng_reply = COALESCE(NULLIF(%s, ''), zhineng_reply)
                     WHERE video_id = %s
-                ''', (note_title, ai_reply, video_id))
+                ''', (note_title, zhineng_reply, video_id))
                 return cur.rowcount > 0
         except Exception as e:
-            logger.error(f"保存标题与 AI 回复失败: {e}")
+            logger.error(f"保存标题与 智能 回复失败: {e}")
             return False
 
     def update_interaction(self, video_id, action_type):
@@ -365,7 +365,7 @@ class PostgresDBManager:
             with self._get_cursor() as cur:
                 cur.execute(f'''
                     SELECT
-                        video_id, keyword, note_title, ai_reply, url,
+                        video_id, keyword, note_title, zhineng_reply, url,
                         liked, commented, followed, private_messaged,
                         to_char(created_at, 'YYYY-MM-DD HH24:MI:SS'),
                         video_index, keyword_index, process_status, skip_reason,
@@ -383,7 +383,7 @@ class PostgresDBManager:
                         "video_id": row[0],
                         "keyword": row[1],
                         "note_title": row[2] or "",
-                        "ai_reply": row[3] or "",
+                        "zhineng_reply": row[3] or "",
                         "url": row[4],
                         "liked": bool(row[5]),
                         "commented": bool(row[6]),

@@ -47,8 +47,8 @@ def main():
     
     # 默认基础配置
     config = {
-        "search": {"keywords": ["AI获客"], "sort_by": "latest"},
-        "ai_reply": {
+        "search": {"keywords": ["智能获客"], "sort_by": "latest"},
+        "zhineng_reply": {
             "enabled": True,
             "mode": "cloud",
             "cloud_base_url": DEFAULT_LICENSE_SERVER_URL,
@@ -86,10 +86,10 @@ def main():
         try:
             with open(api_config_path, 'r', encoding='utf-8') as f:
                 loaded_api = yaml.safe_load(f) or {}
-                if isinstance(loaded_api.get("ai_reply"), dict):
-                    config["ai_reply"].update(loaded_api["ai_reply"])
+                if isinstance(loaded_api.get("zhineng_reply"), dict):
+                    config["zhineng_reply"].update(loaded_api["zhineng_reply"])
         except Exception as e:
-            print(f"加载 AI 授权配置失败: {e}")
+            print(f"加载 智能 授权配置失败: {e}")
             
     # 1. 用户自定义搜索关键词
     config["search"]["keywords"] = get_user_input(
@@ -98,7 +98,7 @@ def main():
     )
     
     # 2. 云端授权配置
-    license_cfg = config["ai_reply"].setdefault("license", {})
+    license_cfg = config["zhineng_reply"].setdefault("license", {})
     current_mask = mask_license_key(license_cfg.get("key", ""))
     print(f"\n2. 请输入客户授权码")
     print(f"【当前配置】: {current_mask or '未设置'}")
@@ -110,11 +110,11 @@ def main():
         "3. 授权服务器地址",
         license_cfg.get("server_url", DEFAULT_LICENSE_SERVER_URL)
     )
-    config["ai_reply"]["mode"] = "cloud"
-    config["ai_reply"]["cloud_base_url"] = license_cfg["server_url"]
-    config["ai_reply"]["base_url"] = ""
-    config["ai_reply"]["api_key"] = ""
-    config["ai_reply"]["model"] = "deepseek-v4-flash"
+    config["zhineng_reply"]["mode"] = "cloud"
+    config["zhineng_reply"]["cloud_base_url"] = license_cfg["server_url"]
+    config["zhineng_reply"]["base_url"] = ""
+    config["zhineng_reply"]["api_key"] = ""
+    config["zhineng_reply"]["model"] = "deepseek-v4-flash"
 
     try:
         auth_info = verify_license(license_cfg.get("key", ""), license_cfg.get("server_url", DEFAULT_LICENSE_SERVER_URL))
@@ -126,11 +126,11 @@ def main():
     # 保存最新配置
     os.makedirs(os.path.dirname(config_path), exist_ok=True)
     with open(config_path, 'w', encoding='utf-8') as f:
-        user_config = {k: v for k, v in config.items() if k != "ai_reply"}
+        user_config = {k: v for k, v in config.items() if k != "zhineng_reply"}
         yaml.safe_dump(user_config, f, allow_unicode=True)
     os.makedirs(os.path.dirname(api_config_path), exist_ok=True)
     with open(api_config_path, 'w', encoding='utf-8') as f:
-        yaml.safe_dump({"ai_reply": config["ai_reply"]}, f, allow_unicode=True)
+        yaml.safe_dump({"zhineng_reply": config["zhineng_reply"]}, f, allow_unicode=True)
         
     # 5. 选择要执行任务的设备
     selected_devices = select_devices_interactively()

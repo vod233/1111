@@ -1,6 +1,6 @@
 # ///////////////////////////////////////////////////////////////
 #
-# 抖音AI群控 - 主窗口装配器
+# 抖音智能群控 - 主窗口装配器
 # 11 个业务页菜单按钮 + 11 个业务页 widget 实例化
 #
 # ///////////////////////////////////////////////////////////////
@@ -48,14 +48,14 @@ class SetupMainWindow:
             "btn_icon": "icon_home.svg",
             "btn_id": "btn_home",
             "btn_text": "首页",
-            "btn_tooltip": "AI运营员工群控台",
+            "btn_tooltip": "智能运营员工群控台",
             "show_top": True,
             "is_active": True
         },
         {
             "btn_icon": "icon_add_user.svg",
             "btn_id": "btn_devices",
-            "btn_text": "AI员工群控管理",
+            "btn_text": "智能员工群控管理",
             "btn_tooltip": "管理 USB 与无线 ADB 设备",
             "show_top": True,
             "is_active": False
@@ -63,7 +63,7 @@ class SetupMainWindow:
         {
             "btn_icon": "icon_search.svg",
             "btn_id": "btn_search",
-            "btn_text": "AI搜索控制大模型",
+            "btn_text": "智能搜索控制大模型",
             "btn_tooltip": "配置搜索行业关键词",
             "show_top": True,
             "is_active": False
@@ -71,7 +71,7 @@ class SetupMainWindow:
         {
             "btn_icon": "icon_widgets.svg",
             "btn_id": "btn_functions",
-            "btn_text": "AI功能自主选项",
+            "btn_text": "智能功能自主选项",
             "btn_tooltip": "勾选执行功能与策略",
             "show_top": True,
             "is_active": False
@@ -79,15 +79,15 @@ class SetupMainWindow:
         {
             "btn_icon": "icon_emoticons.svg",
             "btn_id": "btn_intent",
-            "btn_text": "AI深度挖掘客户",
-            "btn_tooltip": "意向关键词与AI人格",
+            "btn_text": "智能深度挖掘客户",
+            "btn_tooltip": "意向关键词与智能人格",
             "show_top": True,
             "is_active": False
         },
         {
             "btn_icon": "icon_send.svg",
             "btn_id": "btn_message",
-            "btn_text": "AI员工话术私信调整",
+            "btn_text": "智能员工话术私信调整",
             "btn_tooltip": "作者私信与评论区私信话术",
             "show_top": True,
             "is_active": False
@@ -95,7 +95,7 @@ class SetupMainWindow:
         {
             "btn_icon": "icon_busy.svg",
             "btn_id": "btn_process",
-            "btn_text": "AI一键控制开关",
+            "btn_text": "智能一键控制开关",
             "btn_tooltip": "开始/暂停/继续/结束任务",
             "show_top": True,
             "is_active": False
@@ -103,15 +103,15 @@ class SetupMainWindow:
         {
             "btn_icon": "icon_more_options.svg",
             "btn_id": "btn_strategy",
-            "btn_text": "AI员工工作调整台",
-            "btn_tooltip": "AI截流获客策略与模型参数",
+            "btn_text": "智能员工工作调整台",
+            "btn_tooltip": "智能截流获客策略与模型参数",
             "show_top": True,
             "is_active": False
         },
         {
             "btn_icon": "icon_online.svg",
             "btn_id": "btn_monitor",
-            "btn_text": "AI员工工作动向",
+            "btn_text": "智能员工工作动向",
             "btn_tooltip": "实时任务监控与终端日志",
             "show_top": True,
             "is_active": False
@@ -119,7 +119,7 @@ class SetupMainWindow:
         {
             "btn_icon": "icon_info.svg",
             "btn_id": "btn_dashboard",
-            "btn_text": "AI获客面板员工走向",
+            "btn_text": "智能获客面板员工走向",
             "btn_tooltip": "获客数据看板与详细记录",
             "show_top": True,
             "is_active": False

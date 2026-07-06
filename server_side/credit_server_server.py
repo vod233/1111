@@ -45,15 +45,15 @@ TOKEN_PER_CREDIT = int(os.getenv("TOKEN_PER_CREDIT", "1000"))
 DEFAULT_LICENSE_CREDITS = float(os.getenv("DEFAULT_LICENSE_CREDITS", "100"))
 # 单个授权码最多绑定的机器数量，超出拒绝激活
 MAX_MACHINES_PER_LICENSE = int(os.getenv("MAX_MACHINES_PER_LICENSE", "3"))
-# 调用 AI 前要求的最低余额(credits)，余额不足直接拒绝，避免白调上游 LLM
-MIN_CREDITS_FOR_AI = float(os.getenv("MIN_CREDITS_FOR_AI", "1.0"))
+# 调用 智能 前要求的最低余额(credits)，余额不足直接拒绝，避免白调上游 LLM
+MIN_CREDITS_FOR_智能 = float(os.getenv("MIN_CREDITS_FOR_智能", "1.0"))
 # 支付宝配置（复用 lcjx.yun 的同一个应用）
 ALIPAY_APP_ID = os.getenv("ALIPAY_APP_ID", "").strip()
 ALIPAY_APP_PRIVATE_KEY = os.getenv("ALIPAY_APP_PRIVATE_KEY_PEM", "").strip()
 ALIPAY_PUBLIC_KEY = os.getenv("ALIPAY_PUBLIC_KEY_PEM", "").strip()
 ALIPAY_GATEWAY = os.getenv("ALIPAY_GATEWAY", "https://openapi.alipay.com/gateway.do").strip()
-ALIPAY_NOTIFY_URL = "https://lcjx.yun/social-ai-credit-api/recharge/alipay/notify"
-ALIPAY_RETURN_URL = "https://lcjx.yun/social-ai-credit-api/recharge/alipay/return"
+ALIPAY_NOTIFY_URL = "https://lcjx.yun/social-zhineng-credit-api/recharge/alipay/notify"
+ALIPAY_RETURN_URL = "https://lcjx.yun/social-zhineng-credit-api/recharge/alipay/return"
 # 充值套餐：沿用云端定价 10元=100积分 / 30元=300积分 / 100元=1000积分
 RECHARGE_PLANS = [
     {"id": "starter", "name": "基础包 100 积分", "money": "10.00", "credits": 100},
@@ -61,7 +61,7 @@ RECHARGE_PLANS = [
     {"id": "pro", "name": "进阶包 1000 积分", "money": "100.00", "credits": 1000},
 ]
 
-app = FastAPI(title="SocialAutoAgent AI Credit Server", version="1.0.0")
+app = FastAPI(title="SocialAutoAgent 智能 Credit Server", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["https://lcjx.yun"],
@@ -277,7 +277,7 @@ def register_activation(license_key: str, req: "VerifyRequest | AIRequest", requ
     ts = now_iso()
     with db() as conn:
         ensure_columns(conn)
-        # 单台机器停用校验：管理员停用后该机器拒绝 AI 调用与激活刷新
+        # 单台机器停用校验：管理员停用后该机器拒绝 智能 调用与激活刷新
         cur = conn.execute(
             "SELECT disabled FROM license_activations WHERE license_key=? AND machine_id=?",
             (license_key, machine_id),
@@ -437,8 +437,8 @@ def spend_tokens(license_key: str, input_tokens: int, output_tokens: int, featur
     }
 
 
-def ensure_min_balance(license_key: str, required: float = MIN_CREDITS_FOR_AI, machine_id: str = "") -> None:
-    """F2: 调用 AI 前预检该机器余额，不足直接拒绝，避免白调上游 LLM 造成成本泄漏"""
+def ensure_min_balance(license_key: str, required: float = MIN_CREDITS_FOR_智能, machine_id: str = "") -> None:
+    """F2: 调用 智能 前预检该机器余额，不足直接拒绝，避免白调上游 LLM 造成成本泄漏"""
     with db() as conn:
         ensure_columns(conn)
         row = conn.execute(
@@ -520,7 +520,7 @@ class AIRequest(BaseModel):
         return [str(k).strip()[:60] for k in value if str(k).strip()][:50]
 
 
-# AI persona prompts (synced from client dy/ai_reply_agent.py)
+# 智能 persona prompts (synced from client dy/zhineng_reply_agent.py)
 # 注意：必须与本地 _PERSONA_PROMPTS 完全一致，否则云端生成的评论风格会与本地模式不符。
 PERSONA_PROMPTS = {
     "a_zhen": {
@@ -590,7 +590,7 @@ def startup():
 
 @app.get("/api/health")
 def health():
-    return {"success": True, "service": "socialautoagent-ai-credit", "time": now_iso(), "model": DEEPSEEK_MODEL}
+    return {"success": True, "service": "socialautoagent-zhineng-credit", "time": now_iso(), "model": DEEPSEEK_MODEL}
 
 
 @app.post("/api/auth/verify")
@@ -843,11 +843,11 @@ def admin_usage(limit: int = 100, license_key: str = "", _: bool = Depends(requi
     return {"success": True, "usage": [dict(r) for r in rows]}
 
 
-@app.post("/api/ai/generate-video-comment")
+@app.post("/api/zhineng/generate-video-comment")
 def generate_video_comment(req: AIRequest, request: Request, lic: sqlite3.Row = Depends(require_license)):
-    check_rate_limit(request, "ai", 600)
+    check_rate_limit(request, "zhineng", 600)
     machine_id = register_activation(lic["license_key"], req, request)
-    # 同步本地 _human_prompt 格式（ai_reply_agent.py:545）：仅提供上下文，不带指令句
+    # 同步本地 _human_prompt 格式（zhineng_reply_agent.py:545）：仅提供上下文，不带指令句
     keyword_text = req.keyword or "未提供"
     prompt = f"标题：{req.title}\n搜索关键词：{keyword_text}"
     try:
@@ -857,7 +857,7 @@ def generate_video_comment(req: AIRequest, request: Request, lic: sqlite3.Row = 
             {"role": "user", "content": prompt},
         ], temperature=1.1, max_tokens=200)
         message = resp.choices[0].message if resp.choices else None
-        # 与本地一致：AI 返回空则 reply 为空字符串，客户端 _is_valid_reply 校验失败后跳过发送
+        # 与本地一致：智能 返回空则 reply 为空字符串，客户端 _is_valid_reply 校验失败后跳过发送
         text = first_nonempty_line(message.content if message else "", "", 80)
         usage = resp.usage
         billed = spend_tokens(lic["license_key"], usage.prompt_tokens, usage.completion_tokens, "generate_video_comment", req.platform, req.device_id, DEEPSEEK_MODEL, True, machine_id=machine_id)
@@ -869,12 +869,12 @@ def generate_video_comment(req: AIRequest, request: Request, lic: sqlite3.Row = 
         raise
     except Exception as exc:
         spend_tokens(lic["license_key"], 0, 0, "generate_video_comment", req.platform, req.device_id, DEEPSEEK_MODEL, False, str(exc), machine_id=machine_id)
-        raise HTTPException(status_code=502, detail=f"ai call failed: {exc}")
+        raise HTTPException(status_code=502, detail=f"zhineng call failed: {exc}")
 
 
-@app.post("/api/ai/check-intent-comment")
+@app.post("/api/zhineng/check-intent-comment")
 def check_intent_comment(req: AIRequest, request: Request, lic: sqlite3.Row = Depends(require_license)):
-    check_rate_limit(request, "ai", 600)
+    check_rate_limit(request, "zhineng", 600)
     machine_id = register_activation(lic["license_key"], req, request)
     custom = "、".join(req.custom_keywords or [])
     prompt = f"判断下面评论是否表达咨询、购买、求推荐、求教程、想了解等明确意向。只回答 YES 或 NO。关键词：{req.keyword} 自定义触发词：{custom}\n评论：{req.comment_text}\n视频标题：{req.title}"
@@ -896,14 +896,14 @@ def check_intent_comment(req: AIRequest, request: Request, lic: sqlite3.Row = De
         raise
     except Exception as exc:
         spend_tokens(lic["license_key"], 0, 0, "check_intent_comment", req.platform, req.device_id, DEEPSEEK_MODEL, False, str(exc), machine_id=machine_id)
-        raise HTTPException(status_code=502, detail=f"ai call failed: {exc}")
+        raise HTTPException(status_code=502, detail=f"zhineng call failed: {exc}")
 
 
-@app.post("/api/ai/generate-lead-reply")
+@app.post("/api/zhineng/generate-lead-reply")
 def generate_lead_reply(req: AIRequest, request: Request, lic: sqlite3.Row = Depends(require_license)):
-    check_rate_limit(request, "ai", 600)
+    check_rate_limit(request, "zhineng", 600)
     machine_id = register_activation(lic["license_key"], req, request)
-    # 同步本地 HumanMessage 格式（ai_reply_agent.py:511）：仅提供上下文，不带指令句
+    # 同步本地 HumanMessage 格式（zhineng_reply_agent.py:511）：仅提供上下文，不带指令句
     prompt = (
         f"视频标题：{req.title or '未提供'}\n"
         f"搜索关键词：{req.keyword or '未提供'}\n"
@@ -916,7 +916,7 @@ def generate_lead_reply(req: AIRequest, request: Request, lic: sqlite3.Row = Dep
             {"role": "user", "content": prompt},
         ], temperature=1.1, max_tokens=80)
         message = resp.choices[0].message if resp.choices else None
-        # 与本地一致：AI 返回空则 reply 为空字符串，客户端 _is_valid_lead_reply 校验失败后跳过发送
+        # 与本地一致：智能 返回空则 reply 为空字符串，客户端 _is_valid_lead_reply 校验失败后跳过发送
         text = first_nonempty_line(message.content if message else "", "", 100)
         usage = resp.usage
         billed = spend_tokens(lic["license_key"], usage.prompt_tokens, usage.completion_tokens, "generate_lead_reply", req.platform, req.device_id, DEEPSEEK_MODEL, True, machine_id=machine_id)
@@ -928,7 +928,7 @@ def generate_lead_reply(req: AIRequest, request: Request, lic: sqlite3.Row = Dep
         raise
     except Exception as exc:
         spend_tokens(lic["license_key"], 0, 0, "generate_lead_reply", req.platform, req.device_id, DEEPSEEK_MODEL, False, str(exc), machine_id=machine_id)
-        raise HTTPException(status_code=502, detail=f"ai call failed: {exc}")
+        raise HTTPException(status_code=502, detail=f"zhineng call failed: {exc}")
 
 
 # ==================== 支付宝充值模块 ====================
@@ -1135,7 +1135,7 @@ def recharge_alipay_return(request: Request):
         '.card{background:#161B28;border:1px solid #30363D;border-radius:12px;padding:40px;text-align:center;max-width:400px}'
         '.ok{color:#3FB950;font-size:48px;margin-bottom:16px}a{color:#6366F1}</style></head>'
         '<body><div class="card"><div class="ok">✓</div><h2>支付已完成</h2>'
-        '<p>请返回「AI运营员工群控台」应用，点击「我已支付」刷新积分</p>'
+        '<p>请返回「智能运营员工群控台」应用，点击「我已支付」刷新积分</p>'
         '<p style="margin-top:20px;font-size:12px;color:#7D8590">订单号：' + request.query_params.get("out_trade_no", "") + '</p>'
         '</div></body></html>',
         media_type="text/html",

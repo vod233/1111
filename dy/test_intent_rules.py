@@ -9,8 +9,8 @@ r"""评论区意向识别回归测试集（Phase 0.2）
     python -m dy.test_intent_rules
 
 说明：
-    - 本地正则测试不需要 AI 配置，离线可跑
-    - AI 路径测试需要配置 .env 中的 AI key（未配置时自动跳过）
+    - 本地正则测试不需要 智能 配置，离线可跑
+    - 智能 路径测试需要配置 .env 中的 智能 key（未配置时自动跳过）
     - 真实日志样本待人工补充（见文末 TODO 标注的占位条目）
 """
 import logging
@@ -21,7 +21,7 @@ from typing import List, Tuple
 # 让脚本可作为模块运行
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dy.ai_reply_agent import DYReplyAgent
+from dy.zhineng_reply_agent import DYReplyAgent
 
 logger = logging.getLogger(__name__)
 
@@ -71,13 +71,13 @@ BOUNDARY_SAMPLES: List[Tuple[str, str]] = [
 
 
 def _run_local_regex_tests(agent: DYReplyAgent) -> List[Tuple[str, str, bool]]:
-    """离线测试本地正则路径（AI 未启用时的兜底逻辑）。
+    """离线测试本地正则路径（智能 未启用时的兜底逻辑）。
 
     返回：[(评论文本, 说明, 是否命中), ...]
     """
-    # 临时关闭 AI，强制走本地正则；测试后恢复原配置，避免污染后续 AI 测试
-    original_ai_config = agent.ai_config
-    agent.ai_config = {"enabled": False}
+    # 临时关闭 智能，强制走本地正则；测试后恢复原配置，避免污染后续 智能 测试
+    original_zhineng_config = agent.zhineng_config
+    agent.zhineng_config = {"enabled": False}
     try:
         results = []
         for text, desc in POSITIVE_SAMPLES + NEGATIVE_FALSE_POSITIVE + BOUNDARY_SAMPLES:
@@ -85,13 +85,13 @@ def _run_local_regex_tests(agent: DYReplyAgent) -> List[Tuple[str, str, bool]]:
             results.append((text, desc, hit))
         return results
     finally:
-        agent.ai_config = original_ai_config
+        agent.zhineng_config = original_zhineng_config
 
 
-def _run_ai_tests(agent: DYReplyAgent) -> List[Tuple[str, str, bool]]:
-    """AI 路径测试（需要 AI 配置）。未启用时返回空列表。"""
+def _run_zhineng_tests(agent: DYReplyAgent) -> List[Tuple[str, str, bool]]:
+    """智能 路径测试（需要 智能 配置）。未启用时返回空列表。"""
     if not agent.is_enabled():
-        print("[AI 路径] AI 未启用，跳过")
+        print("[智能 路径] 智能 未启用，跳过")
         return []
 
     results = []
@@ -164,12 +164,12 @@ def main():
 
     # 1. 本地正则路径测试（离线）
     local_results = _run_local_regex_tests(agent)
-    _print_report("本地正则路径测试（AI 未启用兜底）", local_results)
+    _print_report("本地正则路径测试（智能 未启用兜底）", local_results)
 
-    # 2. AI 路径测试（需配置）
-    ai_results = _run_ai_tests(agent)
-    if ai_results:
-        _print_report("AI 路径测试（AI 启用）", ai_results)
+    # 2. 智能 路径测试（需配置）
+    zhineng_results = _run_zhineng_tests(agent)
+    if zhineng_results:
+        _print_report("智能 路径测试（智能 启用）", zhineng_results)
 
     # 验收标准提示
     print("\n" + "=" * 60)

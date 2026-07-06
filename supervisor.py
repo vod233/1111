@@ -131,10 +131,10 @@ def run_worker(serial=None, config_path=None):
         if os.path.exists(api_cfg_path):
             with open(api_cfg_path, "r", encoding="utf-8") as f:
                 api_cfg = yaml.safe_load(f) or {}
-            ai = api_cfg.get("ai_reply", {}) or {}
-            lic = ai.get("license", {}) or {}
-            license_key = (lic.get("key") or ai.get("license_key") or "").strip()
-            license_server = (lic.get("server_url") or ai.get("cloud_base_url") or DEFAULT_LICENSE_SERVER_URL).strip()
+            zhineng = api_cfg.get("zhineng_reply", {}) or {}
+            lic = zhineng.get("license", {}) or {}
+            license_key = (lic.get("key") or zhineng.get("license_key") or "").strip()
+            license_server = (lic.get("server_url") or zhineng.get("cloud_base_url") or DEFAULT_LICENSE_SERVER_URL).strip()
         if not license_key:
             logger.error("❌ 未配置授权码，worker 退出（请在 GUI 中先配置授权码）")
             time.sleep(30)  # 避免疯狂重启

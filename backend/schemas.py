@@ -7,16 +7,16 @@ class AppConfig(BaseModel):
     sort_by: str = "latest"
     max_videos_per_keyword: int = 5
     max_daily_videos: int = 100
-    # AI 回复与授权配置
-    ai_enabled: bool = True
-    ai_base_url: str = "https://lcjx.yun/social-ai-credit-api"
-    ai_api_key: str = ""
-    ai_model: str = "deepseek-v4-flash"
-    ai_temperature: float = 0.7
-    ai_max_tokens: int = 120
-    ai_persona: str = "a_zhen"   # AI 人格预设：a_zhen(阿珍) | a_qiang(阿强)
+    # 智能 回复与授权配置
+    zhineng_enabled: bool = True
+    zhineng_base_url: str = "https://lcjx.yun/social-zhineng-credit-api"
+    zhineng_api_key: str = ""
+    zhineng_model: str = "deepseek-v4-flash"
+    zhineng_temperature: float = 0.7
+    zhineng_max_tokens: int = 120
+    zhineng_persona: str = "a_zhen"   # 智能 人格预设：a_zhen(阿珍) | a_qiang(阿强)
     license_key: str = ""
-    license_server_url: str = "https://lcjx.yun/social-ai-credit-api"
+    license_server_url: str = "https://lcjx.yun/social-zhineng-credit-api"
     # 抖音专属
     comments: List[str] = []
     target_keywords: List[str] = []
@@ -24,9 +24,9 @@ class AppConfig(BaseModel):
     min_video_stay: int = 3
     max_video_stay: int = 6
     max_comment_swipes: int = 2
-    max_ai_comment_reviews: int = 20
+    max_zhineng_comment_reviews: int = 20
     intent_keywords: List[str] = []
-    keyword_override_ai: bool = True   # true 保持旧行为（AI 返回 NO 时仍查自定义关键词）；false 时尊重 AI 判定
+    keyword_override_zhineng: bool = True   # true 保持旧行为（智能 返回 NO 时仍查自定义关键词）；false 时尊重 智能 判定
 
     @field_validator("intent_keywords", mode="before")
     @classmethod
@@ -78,6 +78,18 @@ class AppConfig(BaseModel):
             return v if v > 0 else 300
         except (TypeError, ValueError):
             return 300
+
+    @field_validator("mode4_pm_followers_threshold", mode="before")
+    @classmethod
+    def _coerce_mode4_pm_followers_threshold(cls, value):
+        """模式4 私信粉丝数阈值：兼容字符串输入；非法值降级为默认 1.0。"""
+        if value is None or value == "":
+            return 1.0
+        try:
+            v = float(str(value).strip())
+            return v if v >= 0 else 1.0
+        except (TypeError, ValueError):
+            return 1.0
     enable_like: bool = True
     enable_author_follow: bool = True
     enable_video_comment: bool = True
@@ -95,6 +107,8 @@ class AppConfig(BaseModel):
     mode3_reply_pool: List[str] = []         # 楼中楼回复池（执行时随机抽取一条）
     mode3_max_intent_count: int = 100         # 单视频意向识别评论总数上限（扫描多少条评论）
     mode3_review_timeout_seconds: int = 300   # 单视频滚动审查阶段超时秒数（独立预算，从滚动审查开始起算）
+    # === 模式4：搜索→视频→作者主页→粉丝数判断→私信（模式三前半 + 模式一后半，不关注） ===
+    mode4_pm_followers_threshold: float = 1.0   # 私信粉丝数阈值（单位：万），作者粉丝数≥该值才私信
     # 夜间静默时段总开关：开启后 23:00-07:00 启动任务会等待到早晨，关闭后任意时段可直接启动
     night_mode_enabled: bool = True
     # 概率决策（防风控）总开关：关闭时每个视频都执行所有已开启功能；开启后按概率随机执行部分互动
@@ -119,7 +133,7 @@ class TaskStartRequest(BaseModel):
 class LicenseVerifyRequest(BaseModel):
     """授权码验证请求"""
     license_key: str = ""
-    license_server_url: str = "https://lcjx.yun/social-ai-credit-api"
+    license_server_url: str = "https://lcjx.yun/social-zhineng-credit-api"
     device_id: str = ""
 
 class AuthRegisterRequest(BaseModel):

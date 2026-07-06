@@ -162,7 +162,7 @@ def main():
     signal.signal(signal.SIGTERM, cleanup)
 
     print("\n" + "=" * 60)
-    print("  抖音AI群控 - 开发模式启动器")
+    print("  抖音智能群控 - 开发模式启动器")
     print("  PySide6 源码运行（秒级重启，无需打包）")
     print("=" * 60)
     print()

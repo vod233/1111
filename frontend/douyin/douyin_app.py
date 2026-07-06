@@ -95,7 +95,7 @@ def render_page_header(title, description, breadcrumb=""):
 
 
 def render_device_management():
-    render_page_header("AI员工管理", "管理 USB 与无线 ADB 连接，并选择本次任务控制的AI员工。", breadcrumb="AI员工群控管理 / AI员工数量管理")
+    render_page_header("智能员工管理", "管理 USB 与无线 ADB 连接，并选择本次任务控制的智能员工。", breadcrumb="智能员工群控管理 / 智能员工数量管理")
 
     col1, col2 = st.columns(2)
 
@@ -104,7 +104,7 @@ def render_device_management():
         <div class="card">
             <div class="card-header">
                 <div>
-                    <div class="card-title">AI员工检测</div>
+                    <div class="card-title">智能员工检测</div>
                     <div class="card-description">手机插入电脑并允许 USB 调试后，点击检测即可自动接入。</div>
                 </div>
             </div>
@@ -188,7 +188,7 @@ def render_device_management():
     <div class="card">
         <div class="card-header">
             <div>
-                <div class="card-title">已接入AI员工列表</div>
+                <div class="card-title">已接入智能员工列表</div>
             </div>
         </div>
     """, unsafe_allow_html=True)
@@ -196,7 +196,7 @@ def render_device_management():
     devices = fetch_devices()
 
     if not devices:
-        st.warning("当前未检测到任何AI员工。请通过上方连接控制台进行无线连接，或通过 USB 连接手机。")
+        st.warning("当前未检测到任何智能员工。请通过上方连接控制台进行无线连接，或通过 USB 连接手机。")
     else:
         st.success(f"✅ 检测到我们{len(devices)}个员工在线")
 
@@ -250,7 +250,7 @@ def render_device_management():
 
 
 def render_task_monitor():
-    render_page_header("AI员工监控系统", "实时查看AI员工执行状态与终端输出。")
+    render_page_header("智能员工监控系统", "实时查看智能员工执行状态与终端输出。")
 
     st.markdown("""
     <div class="card">
@@ -268,26 +268,26 @@ def render_task_monitor():
         for serial, info in status_data.items():
             state = info.get("status")
             if state == "queued":
-                st.info(f"🕒 AI员工 **{serial}**: 任务已提交，等待线程调度...")
+                st.info(f"🕒 智能员工 **{serial}**: 任务已提交，等待线程调度...")
             elif state == "starting":
-                st.info(f"🔄 AI员工 **{serial}**: 正在初始化连接并启动应用...")
+                st.info(f"🔄 智能员工 **{serial}**: 正在初始化连接并启动应用...")
             elif state == "running":
-                st.info(f"▶️ AI员工 **{serial}**: 正在执行任务中...")
+                st.info(f"▶️ 智能员工 **{serial}**: 正在执行任务中...")
             elif state == "paused":
-                st.warning(f"⏸️ AI员工 **{serial}**: 任务已暂停")
+                st.warning(f"⏸️ 智能员工 **{serial}**: 任务已暂停")
             elif state == "completed":
-                st.success(f"✅ AI员工 **{serial}**: 任务已完成")
+                st.success(f"✅ 智能员工 **{serial}**: 任务已完成")
             elif state == "stopped":
-                st.error(f"🛑 AI员工 **{serial}**: 任务已被手动结束")
+                st.error(f"🛑 智能员工 **{serial}**: 任务已被手动结束")
             elif state == "error":
-                st.error(f"❌ AI员工 **{serial}**: 执行报错 - {info.get('error')}")
+                st.error(f"❌ 智能员工 **{serial}**: 执行报错 - {info.get('error')}")
 
     st.markdown("</div>", unsafe_allow_html=True)
 
     st.markdown("""
     <div class="card">
         <div class="card-header">
-            <div class="card-title">AI操作终端</div>
+            <div class="card-title">智能操作终端</div>
         </div>
         <div class="log-container">
     """, unsafe_allow_html=True)
@@ -299,7 +299,7 @@ def render_task_monitor():
 
 
 def render_search_control():
-    render_page_header("AI搜索基础控制", "配置搜索行业关键词（越精准越细分越好）。")
+    render_page_header("智能搜索基础控制", "配置搜索行业关键词（越精准越细分越好）。")
 
     fetch_config()
     config = st.session_state.config_data
@@ -342,13 +342,13 @@ def render_search_control():
 
 
 def render_intent_keywords():
-    render_page_header("AI深度抓取意向关键词", "设置评论区出现后AI识别抓取意向客户的触发词。")
+    render_page_header("智能深度抓取意向关键词", "设置评论区出现后智能识别抓取意向客户的触发词。")
 
     fetch_config()
     config = st.session_state.config_data
 
-    # ===== AI 人格预设选择区（应用于评论区评论 + 楼中楼回复）=====
-    current_persona = config.get("ai_persona", "a_zhen")
+    # ===== 智能 人格预设选择区（应用于评论区评论 + 楼中楼回复）=====
+    current_persona = config.get("zhineng_persona", "a_zhen")
     persona_options = {
         "a_zhen": "阿珍 - 高情商温和委婉（推荐，低风控风险）",
         "a_qiang": "阿强 - 直爽自信利益导向（高转化，高风险）",
@@ -359,16 +359,16 @@ def render_intent_keywords():
     st.markdown("""
     <div class="card">
         <div class="card-header">
-            <div class="card-title">🎭 AI 人格预设</div>
+            <div class="card-title">🎭 智能 人格预设</div>
         </div>
         <div style="margin-top:4px; color:#D1D5DB; font-size:13px; padding:0 16px 8px;">
-            应用于「评论区评论」(B.3) 与「楼中楼意向回复」(B.4) 两个 AI 生成场景；意向判定器不受影响。
+            应用于「评论区评论」(B.3) 与「楼中楼意向回复」(B.4) 两个 智能 生成场景；意向判定器不受影响。
         </div>
     </div>
     """, unsafe_allow_html=True)
 
     selected_persona = st.radio(
-        "选择 AI 人格",
+        "选择 智能 人格",
         options=option_keys,
         format_func=lambda k: persona_options[k],
         index=default_index,
@@ -402,7 +402,7 @@ def render_intent_keywords():
 
         st.markdown("""
             <div style="margin-top:12px; color:#D1D5DB; font-size:13px;">
-                提示：输入关键词后，评论区出现相关内容时AI识别抓取关键词意向客户。
+                提示：输入关键词后，评论区出现相关内容时智能识别抓取关键词意向客户。
             </div>
         """, unsafe_allow_html=True)
 
@@ -411,7 +411,7 @@ def render_intent_keywords():
         if st.form_submit_button("💾 保存当前配置", use_container_width=True, type="primary"):
             payload = {
                 "intent_keywords": [k.strip() for k in intent_keywords.split(",") if k.strip()],
-                "ai_persona": selected_persona,
+                "zhineng_persona": selected_persona,
             }
             try:
                 current_config = {}
@@ -428,8 +428,8 @@ def render_intent_keywords():
                 st.error(f"保存失败: {e}")
 
 
-def render_ai_strategy():
-    render_page_header("AI 截流获客策略", "设置评论识别范围、AI 自动回复、授权与模型生成参数。")
+def render_zhineng_strategy():
+    render_page_header("智能 截流获客策略", "设置评论识别范围、智能 自动回复、授权与模型生成参数。")
 
     fetch_config()
     config = st.session_state.config_data
@@ -444,9 +444,9 @@ def render_ai_strategy():
             </div>
         """, unsafe_allow_html=True)
 
-        max_ai_reviews = st.number_input(
-            "每个视频最多 AI 识别评论数",
-            value=int(config.get("max_ai_comment_reviews", 20)),
+        max_zhineng_reviews = st.number_input(
+            "每个视频最多 智能 识别评论数",
+            value=int(config.get("max_zhineng_comment_reviews", 20)),
             min_value=1,
             max_value=200,
             step=1
@@ -470,13 +470,13 @@ def render_ai_strategy():
         st.markdown("""
         <div class="card">
             <div class="card-header">
-                <div class="card-title">AI 授权与模型参数</div>
+                <div class="card-title">智能 授权与模型参数</div>
             </div>
         """, unsafe_allow_html=True)
 
-        ai_enabled = st.toggle(
-            "启用 AI 自动回复与截流",
-            value=config.get("ai_enabled", True)
+        zhineng_enabled = st.toggle(
+            "启用 智能 自动回复与截流",
+            value=config.get("zhineng_enabled", True)
         )
 
         if config.get("has_license_key"):
@@ -492,7 +492,7 @@ def render_ai_strategy():
 
         license_server_url = st.text_input(
             "授权服务器",
-            value=config.get("license_server_url", "https://lcjx.yun/social-ai-credit-api")
+            value=config.get("license_server_url", "https://lcjx.yun/social-zhineng-credit-api")
         )
 
         if st.button("🔎 验证授权", key="verify_license", use_container_width=True):
@@ -523,24 +523,24 @@ def render_ai_strategy():
             </div>
         """, unsafe_allow_html=True)
 
-        ai_model = st.text_input(
+        zhineng_model = st.text_input(
             "模型名称",
-            value=config.get("ai_model", "deepseek-v4-flash"),
+            value=config.get("zhineng_model", "deepseek-v4-flash"),
             disabled=True
         )
 
-        ai_temperature = st.slider(
+        zhineng_temperature = st.slider(
             "温度",
             min_value=0.0,
             max_value=1.5,
-            value=float(config.get("ai_temperature", 0.7)),
+            value=float(config.get("zhineng_temperature", 0.7)),
             step=0.1,
             format="%.2f"
         )
 
-        ai_max_tokens = st.number_input(
+        zhineng_max_tokens = st.number_input(
             "最大输出 Token",
-            value=int(config.get("ai_max_tokens", 120)),
+            value=int(config.get("zhineng_max_tokens", 120)),
             min_value=32,
             max_value=512,
             step=8
@@ -548,26 +548,26 @@ def render_ai_strategy():
 
         st.markdown("</div>", unsafe_allow_html=True)
 
-    with st.form("ai_form", border=False):
+    with st.form("zhineng_form", border=False):
         st.markdown("""
         <div class="card" style="display:none;">
         """, unsafe_allow_html=True)
-        st.session_state.max_ai_reviews = max_ai_reviews
+        st.session_state.max_zhineng_reviews = max_zhineng_reviews
         st.session_state.max_swipes = max_swipes
-        st.session_state.ai_enabled = ai_enabled
+        st.session_state.zhineng_enabled = zhineng_enabled
         st.session_state.license_server_url = license_server_url
-        st.session_state.ai_temperature = ai_temperature
-        st.session_state.ai_max_tokens = ai_max_tokens
+        st.session_state.zhineng_temperature = zhineng_temperature
+        st.session_state.zhineng_max_tokens = zhineng_max_tokens
         st.markdown("</div>", unsafe_allow_html=True)
 
         if st.form_submit_button("💾 保存当前配置", use_container_width=True, type="primary"):
             payload = {
-                "max_ai_comment_reviews": max_ai_reviews,
+                "max_zhineng_comment_reviews": max_zhineng_reviews,
                 "max_comment_swipes": max_swipes,
-                "ai_enabled": ai_enabled,
+                "zhineng_enabled": zhineng_enabled,
                 "license_server_url": license_server_url,
-                "ai_temperature": ai_temperature,
-                "ai_max_tokens": ai_max_tokens
+                "zhineng_temperature": zhineng_temperature,
+                "zhineng_max_tokens": zhineng_max_tokens
             }
             try:
                 current_config = {}
@@ -585,7 +585,7 @@ def render_ai_strategy():
 
 
 def render_video_settings():
-    render_page_header("员工操作速度与数量调节", "控制AI员工处理视频数量与页面停留时长。")
+    render_page_header("员工操作速度与数量调节", "控制智能员工处理视频数量与页面停留时长。")
 
     fetch_config()
     config = st.session_state.config_data
@@ -682,7 +682,7 @@ def render_video_settings():
 
 
 def render_execution_functions():
-    render_page_header("AI员工功能自主选择", "AI员工执行任务时，将严格按照下方从上到下的顺序执行已勾选功能。")
+    render_page_header("智能员工功能自主选择", "智能员工执行任务时，将严格按照下方从上到下的顺序执行已勾选功能。")
 
     fetch_config()
     config = st.session_state.config_data
@@ -772,7 +772,7 @@ def render_execution_functions():
 
 
 def render_private_message():
-    render_page_header("AI员工私信话术调整", "设置作者私信话术《话术要合违规》。")
+    render_page_header("智能员工私信话术调整", "设置作者私信话术《话术要合违规》。")
 
     fetch_config()
     config = st.session_state.config_data
@@ -870,7 +870,7 @@ def render_private_message():
         enable_comment_lead_pm = st.checkbox(
             "启用评论区私信",
             value=bool(config.get("enable_comment_lead_pm", True)),
-            help="在楼中楼回复成功后，进入评论者主页发送私信（依赖『评论区AI截流』已开启且成功发送回复）"
+            help="在楼中楼回复成功后，进入评论者主页发送私信（依赖『评论区智能截流』已开启且成功发送回复）"
         )
 
         st.caption("说明：")
@@ -912,7 +912,7 @@ def render_private_message():
 
 
 def render_process_control():
-    render_page_header("🚀 流程控制", "确保配置保存完毕且已选中AI员工后，可在此开始、暂停、继续或结束任务。")
+    render_page_header("🚀 流程控制", "确保配置保存完毕且已选中智能员工后，可在此开始、暂停、继续或结束任务。")
 
     st.markdown("""
     <div class="card">
@@ -1044,7 +1044,7 @@ def render_data_dashboard():
 
     col4.markdown(f"""
     <div style="background:#161B28; border:1px solid rgba(255,255,255,0.06); border-radius:12px; padding:20px 24px; height:100%; box-shadow:0 1px 3px rgba(0,0,0,0.2);">
-        <div style="font-size:11px; color:#D1D5DB; font-weight:600; text-transform:uppercase; letter-spacing:0.05em;">AI 自动回复</div>
+        <div style="font-size:11px; color:#D1D5DB; font-weight:600; text-transform:uppercase; letter-spacing:0.05em;">智能 自动回复</div>
         <div style="font-size:32px; font-weight:700; color:#FFFFFF; letter-spacing:-0.02em; margin-top:10px;">{stats.get('comments', 0)} <span style="font-size:13px; font-weight:500; color:#D1D5DB;">次</span></div>
         <div style="font-size:12px; color:#D1D5DB; margin-top:4px;">标题驱动生成</div>
     </div>
@@ -1066,7 +1066,7 @@ def render_data_dashboard():
             followed_text = "✅ 已关注" if record.get("followed") else "❌ 未关注"
             pm_text = "✅ 已私信" if record.get("private_messaged") else "❌ 未私信"
             title_text = record.get("note_title") or "未抓取到标题"
-            reply_text = record.get("ai_reply") or "本条内容暂无可展示的 AI 回复内容"
+            reply_text = record.get("zhineng_reply") or "本条内容暂无可展示的 智能 回复内容"
             keyword_idx = record.get("keyword_index", 0)
             video_idx = record.get("video_index", 0)
             process_status = record.get("process_status", "")
@@ -1126,8 +1126,8 @@ def render_data_dashboard():
                     label_visibility="collapsed"
                 )
 
-                # AI 生成回复（视频评论）
-                st.markdown("**AI 生成回复（视频评论）**")
+                # 智能 生成回复（视频评论）
+                st.markdown("**智能 生成回复（视频评论）**")
                 st.text_area(
                     f"reply_{idx}",
                     value=reply_text,
@@ -1141,7 +1141,7 @@ def render_data_dashboard():
                     st.markdown("**楼中楼回复（评论区截流）**")
                     lead_cols = st.columns(2)
                     lead_cols[0].markdown(f"*意向评论*：{intent_comment or '-'}")
-                    lead_cols[1].markdown(f"*AI 回复*：{lead_reply or '-'}" + (" ✅已发送" if lead_sent else " ❌未发送"))
+                    lead_cols[1].markdown(f"*智能 回复*：{lead_reply or '-'}" + (" ✅已发送" if lead_sent else " ❌未发送"))
 
                 # 执行动作流水
                 try:
@@ -1205,7 +1205,7 @@ def _render_composite_index(base_floor):
         <div style="position:absolute; top:-80px; right:-80px; width:260px; height:260px; background:radial-gradient(circle, rgba(255,255,255,0.07) 0%, transparent 70%); border-radius:50%;"></div>
         <div style="position:absolute; bottom:-60px; left:-60px; width:200px; height:200px; background:radial-gradient(circle, rgba(255,255,255,0.04) 0%, transparent 70%); border-radius:50%;"></div>
         <div style="position:relative; z-index:1;">
-            <div style="font-size:14px; color:rgba(255,255,255,0.65); font-weight:500; letter-spacing:0.1em;">AI 矩阵品牌综合指数</div>
+            <div style="font-size:14px; color:rgba(255,255,255,0.65); font-weight:500; letter-spacing:0.1em;">智能 矩阵品牌综合指数</div>
             <div style="font-size:76px; font-weight:800; color:#FFFFFF; letter-spacing:-0.03em; margin-top:14px; line-height:1; text-shadow:0 2px 30px rgba(0,0,0,0.12); font-variant-numeric:tabular-nums;">
                 {display_num}
             </div>
@@ -1225,7 +1225,7 @@ def _render_composite_index(base_floor):
 _PHONE_ACTION_FALLBACK = {
     "queued": "数字化员工已就绪，等待下达任务指令...",
     "starting": "正在建立安全合规的多信道握手协议...",
-    "running": "AI 矩阵全域品牌渗透中...",
+    "running": "智能 矩阵全域品牌渗透中...",
     "paused": "自动化运营流已安全暂停",
     "stopped": "自动化作业流已成功安全释放",
     "completed": "当日智能化引流作业圆满闭环",
@@ -1267,7 +1267,7 @@ def _phone_frame_card(serial, info):
                 <div style="font-size:13px; font-weight:700; color:#FFFFFF; letter-spacing:-0.01em; margin-bottom:10px; white-space:nowrap;">设备名称：{_html.escape(str(serial))}</div>
                 <div style="display:flex; align-items:center; gap:6px; font-size:11px; color:#D1D5DB; margin-bottom:3px;">
                     <span style="width:6px; height:6px; border-radius:50%; background:{dot_color}; box-shadow:0 0 0 2px {dot_color}30; flex-shrink:0; {pulse_style}"></span>
-                    <span>当前AI正在执行：</span>
+                    <span>当前智能正在执行：</span>
                 </div>
                 <div style="font-size:12px; color:#A5B4FC; font-weight:600; line-height:1.4; margin-bottom:10px; white-space:nowrap;">{_html.escape(str(current_action))}</div>
                 <div style="font-size:11px; color:#D1D5DB; font-weight:600; letter-spacing:0.04em;">已执行：</div>
@@ -1282,7 +1282,7 @@ def _phone_frame_card(serial, info):
 
 @st.fragment(run_every=3)
 def _render_device_dynamics():
-    """首页底部：每台已连接手机的实时 AI 执行动态（手机框 UI）。"""
+    """首页底部：每台已连接手机的实时 智能 执行动态（手机框 UI）。"""
     devices = fetch_devices()
     fetch_task_status()
     task_status = st.session_state.task_status_data or {}
@@ -1290,7 +1290,7 @@ def _render_device_dynamics():
     st.markdown("""
     <div style="margin-top:28px; margin-bottom:14px;">
         <div style="font-size:16px; font-weight:700; color:#FFFFFF; letter-spacing:-0.01em;">📱 设备实时动态</div>
-        <div style="font-size:12px; color:#D1D5DB; margin-top:2px;">每台手机的当前 AI 执行进度 · 每 3 秒自动刷新</div>
+        <div style="font-size:12px; color:#D1D5DB; margin-top:2px;">每台手机的当前 智能 执行进度 · 每 3 秒自动刷新</div>
     </div>
     <style>
         @keyframes phone-card-pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
@@ -1330,7 +1330,7 @@ def render_home_page():
 
     row1 = st.columns(4)
     row1[0].markdown(_home_metric_card("今日自动化处理量", f"{A:,}", "次", "#4F46E5"), unsafe_allow_html=True)
-    row1[1].markdown(_home_metric_card("AI智能语义响应", f"{B:,}", "次", "#059669"), unsafe_allow_html=True)
+    row1[1].markdown(_home_metric_card("智能智能语义响应", f"{B:,}", "次", "#059669"), unsafe_allow_html=True)
     row1[2].markdown(_home_metric_card("对标账号精准锁定", f"{C:,}", "个", "#D97706"), unsafe_allow_html=True)
     row1[3].markdown(_home_metric_card("高意向私域触达", f"{D:,}", "次", "#DC2626"), unsafe_allow_html=True)
 
@@ -1352,7 +1352,7 @@ def render_douyin_page(current_page):
         "实时任务监控": render_task_monitor,
         "搜索与基础控制": render_search_control,
         "自定义意向关键词": render_intent_keywords,
-        "AI截流获客策略": render_ai_strategy,
+        "智能截流获客策略": render_zhineng_strategy,
         "视频处理设置": render_video_settings,
         "自定义执行功能选择": render_execution_functions,
         "作者私信策略": render_private_message,

@@ -1,4 +1,4 @@
-"""AI员工管理页：管理 USB 与无线 ADB 连接，并选择本次任务控制的AI员工。"""
+"""智能员工管理页：管理 USB 与无线 ADB 连接，并选择本次任务控制的智能员工。"""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QHBoxLayout, QWidget, QTableWidgetItem, QPushButton,
@@ -16,8 +16,8 @@ class DevicesPage(BasePage):
 
     def __init__(self, parent=None):
         super().__init__(
-            title="AI员工管理",
-            subtitle="管理 USB 与无线 ADB 连接，并选择本次任务控制的AI员工。",
+            title="智能员工管理",
+            subtitle="管理 USB 与无线 ADB 连接，并选择本次任务控制的智能员工。",
             parent=parent,
         )
         self._devices = []  # 后端返回的设备列表

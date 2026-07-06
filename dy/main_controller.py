@@ -50,14 +50,14 @@ class ScoutTaskRunner:
 
         search_config = user_config.get("search") or primary_config.get("search") or api_config.get("search")
         crawler_config = user_config.get("crawler") or primary_config.get("crawler") or api_config.get("crawler")
-        ai_reply_config = api_config.get("ai_reply") or primary_config.get("ai_reply") or user_config.get("ai_reply")
+        zhineng_reply_config = api_config.get("zhineng_reply") or primary_config.get("zhineng_reply") or user_config.get("zhineng_reply")
 
         if search_config:
             self.config["search"] = search_config
         if crawler_config:
             self.config["crawler"] = crawler_config
-        if ai_reply_config:
-            self.config["ai_reply"] = ai_reply_config
+        if zhineng_reply_config:
+            self.config["zhineng_reply"] = zhineng_reply_config
 
         # 1. 设备连接层
         self.controller = ScoutControllerHybrid(serial=serial)

@@ -1,4 +1,4 @@
-# AI员工全功能链路详解
+# 智能员工全功能链路详解
 
 > 审查日期：2026-06-27  
 > 模式：管道编排全开（like + acquisition + video_comment + comment_lead）  
@@ -31,7 +31,7 @@ start()
             │      │
             │      ├─ Step 1/4: _step_like          — 点赞
             │      ├─ Step 2/4: _step_acquisition   — 私域获客
-            │      ├─ Step 3/4: _step_video_comment — AI视频评论
+            │      ├─ Step 3/4: _step_video_comment — 智能视频评论
             │      └─ Step 4/4: _step_comment_lead  — 评论区截流
             │
             ├─ [4F] SwipeNextVideoAction — 滑动到下一个视频
@@ -371,26 +371,26 @@ _result:
 ```
 
 **配额**: `quota_keys=["follow", "private_message"]`, 日限额 20+15 次  
-**阻断策略**: `on_failure="block_rest"` — 失败后 AI视频评论 & 评论区截流 全部跳过  
+**阻断策略**: `on_failure="block_rest"` — 失败后 智能视频评论 & 评论区截流 全部跳过  
 
 ---
 
-### 5.3 Step 3/4 — AI视频评论 `_step_video_comment`
+### 5.3 Step 3/4 — 智能视频评论 `_step_video_comment`
 **文件**: `dy/pipeline.py:205`
-**安全包裹**: `_run_feature_safely("AI视频评论", callback)`
+**安全包裹**: `_run_feature_safely("智能视频评论", callback)`
 
 ```
 _step_video_comment(flow, ctx)
 
-  ① AI生成评论文本:
+  ① 智能生成评论文本:
      flow.reply_agent.generate_reply(title, keyword)
      
-     DYReplyAgent.generate_reply()   (dy/ai_reply_agent.py:48)
+     DYReplyAgent.generate_reply()   (dy/zhineng_reply_agent.py:48)
      ├─ _normalize_text(title)  → 去多余空白
-     ├─ is_enabled() 检查  → ai_reply.enabled != False
+     ├─ is_enabled() 检查  → zhineng_reply.enabled != False
      ├─ 2次尝试:
      │   ├─ _call_model(title, keyword, strict_retry=False)
-     │   │   ├─ 云端模式: cloud_ai.post("/ai/generate-video-comment", {keyword, title})
+     │   │   ├─ 云端模式: cloud_zhineng.post("/zhineng/generate-video-comment", {keyword, title})
      │   │   └─ 本地模式: ChatOpenAI(DeepSeek) 调用
      │   │       ├─ SystemMessage: → 300字系统指令（语气真诚、10-28汉字、无引流...）
      │   │       ├─ HumanMessage: → 标题+关键词
@@ -462,7 +462,7 @@ _run_comment_lead_safely()   (dy/task_runner.py:371)
   
   ① 执行前恢复:
      ├─ _detect_page_state()  → 记录执行前状态
-     ├─ _recover_to_video_page("评论区AI截流-执行前") → 确认为视频页
+     ├─ _recover_to_video_page("评论区智能截流-执行前") → 确认为视频页
      └─ 失败 → return (False, False)
 
   ② OpenCommentSectionAction.execute():
@@ -486,7 +486,7 @@ _run_comment_lead_safely()   (dy/task_runner.py:371)
      ┌─ 循环扫描评论区 ────────────────────────────┐
      │                                               │
      │  while swipe_count < max_comment_swipes(默认2) │
-     │    and reviewed_count < max_ai_comment_reviews(默认20): │
+     │    and reviewed_count < max_zhineng_comment_reviews(默认20): │
      │                                               │
      │  ① _process_current_screen_comments():       │
      │     ├─ XPath 获取所有可见评论文本节点          │
@@ -496,7 +496,7 @@ _run_comment_lead_safely()   (dy/task_runner.py:371)
      │     │   └─ 忽略词: 作者/置顶/回复/展开/赞/分享 │
      │     │                                         │
      │     └─ is_intent_comment(text,...):           │
-     │         ├─ 本地模式/AI禁用:                    │
+     │         ├─ 本地模式/智能禁用:                    │
      │         │   ├─ 30+默认意向词正则:              │
      │         │   │   "怎么买|哪里买|在哪|求|价格|    │
      │         │   │    多少钱|贵吗|好用吗|靠谱吗|     │
@@ -504,9 +504,9 @@ _run_comment_lead_safely()   (dy/task_runner.py:371)
      │         │   │    上车|蹲|等一个|..."           │
      │         │   └─ 自定义关键词匹配(intent_keywords)│
      │         │                                     │
-     │         └─ AI模式:                             │
-     │             ├─ 云端AI: /ai/check-intent-comment│
-     │             └─ 本地AI: ChatOpenAI(t=0.1)      │
+     │         └─ 智能模式:                             │
+     │             ├─ 云端智能: /zhineng/check-intent-comment│
+     │             └─ 本地智能: ChatOpenAI(t=0.1)      │
      │                 → System: "判断评论是否表达了  │
      │                   明确需求/咨询意愿/购买兴趣"   │
      │                 → 输出 YES/NO                 │
@@ -514,7 +514,7 @@ _run_comment_lead_safely()   (dy/task_runner.py:371)
      │  ② 发现意向评论:                               │
      │     _interact_with_potential_customer():      │
      │     ├─ generate_lead_reply(comment,title,key): │
-     │     │   ├─ AI生成楼中楼回复 (10-32汉字)        │
+     │     │   ├─ 智能生成楼中楼回复 (10-32汉字)        │
      │     │   ├─ 规则: "引导看主页, 不出现微信/私信  │
      │     │   │    /电话/二维码/链接/价格承诺"       │
      │     │   └─ 失败 → _build_lead_fallback():     │
@@ -537,7 +537,7 @@ _run_comment_lead_safely()   (dy/task_runner.py:371)
      │                                               │
      │  ③ 无更多评论时:                               │
      │     ├─ 已到底部(无更多评论) → break            │
-     │     ├─ 已达AI识别上限 → break                  │
+     │     ├─ 已达智能识别上限 → break                  │
      │     └─ _swipe_up_comments() → 贝塞尔滑动       │
      │         ├─ 容器存在: 区域内曲线滑动             │
      │         └─ 容器不存在: 全屏 70%→30% 曲线滑动   │
@@ -553,7 +553,7 @@ _run_comment_lead_safely()   (dy/task_runner.py:371)
 
   ⑥ 执行后恢复:
      ├─ _detect_page_state()  → 记录执行后状态
-     └─ _recover_to_video_page("评论区AI截流-执行后") → 回到视频页
+     └─ _recover_to_video_page("评论区智能截流-执行后") → 回到视频页
 
 _result: (recovered, comment_made)
 ├─ comment_made=True  → db.update_interaction("comment") → record_action("comment")
@@ -562,7 +562,7 @@ _result: (recovered, comment_made)
 └─ 无意向评论        → logger: 未找到意向评论，未发送回复
 ```
 
-**配额**: `quota_keys=["comment"]`（与AI视频评论共享日50次）  
+**配额**: `quota_keys=["comment"]`（与智能视频评论共享日50次）  
 **阻断策略**: `on_failure="block_rest"` — 恢复失败时阻断（但因是最后一步，实际无影响）  
 
 ---

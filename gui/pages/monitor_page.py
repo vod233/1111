@@ -1,4 +1,4 @@
-"""任务监控页：实时查看AI员工执行状态与终端日志输出。
+"""任务监控页：实时查看智能员工执行状态与终端日志输出。
 
 每 2 秒自动刷新一次（异步 HTTP，不阻塞 UI）。
 """
@@ -40,8 +40,8 @@ class MonitorPage(BasePage):
 
     def __init__(self, parent=None):
         super().__init__(
-            title="AI员工监控系统",
-            subtitle="实时查看AI员工执行状态与终端输出。",
+            title="智能员工监控系统",
+            subtitle="实时查看智能员工执行状态与终端输出。",
             parent=parent,
         )
         self._worker = None  # 防 GC（保留字段以与统一模式一致）
@@ -69,8 +69,8 @@ class MonitorPage(BasePage):
         status_layout.addWidget(self.device_status_table)
         self.content_layout.addWidget(status_card)
 
-        # ====== 卡片2：AI 操作终端日志 ======
-        log_card, log_layout = make_card_frame("AI 操作终端日志")
+        # ====== 卡片2：智能操作终端日志 ======
+        log_card, log_layout = make_card_frame("智能操作终端日志")
         self.log_edit = QPlainTextEdit()
         self.log_edit.setReadOnly(True)
         # 等宽字体 + 黑底绿字（终端风格）

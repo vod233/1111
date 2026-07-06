@@ -328,7 +328,7 @@ def _load_douyin_runtime_config():
 
     normalized_user_data = {
         key: value for key, value in user_data.items()
-        if key != "ai_reply"
+        if key != "zhineng_reply"
     }
     normalized_api_data = {
         key: value for key, value in api_data.items()
@@ -337,21 +337,21 @@ def _load_douyin_runtime_config():
 
     search_data = user_data.get("search") if isinstance(user_data.get("search"), dict) else {}
     crawler_data = user_data.get("crawler") if isinstance(user_data.get("crawler"), dict) else {}
-    ai_reply_data = api_data.get("ai_reply") if isinstance(api_data.get("ai_reply"), dict) else {}
+    zhineng_reply_data = api_data.get("zhineng_reply") if isinstance(api_data.get("zhineng_reply"), dict) else {}
 
     if not search_data and isinstance(api_data.get("search"), dict):
         search_data = api_data["search"]
     if not crawler_data and isinstance(api_data.get("crawler"), dict):
         crawler_data = api_data["crawler"]
-    if not ai_reply_data and isinstance(user_data.get("ai_reply"), dict):
-        ai_reply_data = user_data["ai_reply"]
+    if not zhineng_reply_data and isinstance(user_data.get("zhineng_reply"), dict):
+        zhineng_reply_data = user_data["zhineng_reply"]
 
     if search_data:
         normalized_user_data["search"] = search_data
     if crawler_data:
         normalized_user_data["crawler"] = crawler_data
-    if ai_reply_data:
-        normalized_api_data["ai_reply"] = ai_reply_data
+    if zhineng_reply_data:
+        normalized_api_data["zhineng_reply"] = zhineng_reply_data
 
     return {
         "search": normalized_user_data.get("search", {}),
@@ -359,15 +359,15 @@ def _load_douyin_runtime_config():
         "comments": normalized_user_data.get("comments", []),
         "target": normalized_user_data.get("target", {}),
         "interaction": normalized_user_data.get("interaction", {}),
-        "ai_reply": normalized_api_data.get("ai_reply", {}),
+        "zhineng_reply": normalized_api_data.get("zhineng_reply", {}),
         "anti_detection": normalized_user_data.get("anti_detection", {}),
     }
 
 
 def _load_douyin_config_for_frontend():
     data = _load_douyin_runtime_config()
-    license_data = data.get("ai_reply", {}).get("license", {}) if isinstance(data.get("ai_reply", {}).get("license"), dict) else {}
-    license_key = license_data.get("key") or data.get("ai_reply", {}).get("license_key", "")
+    license_data = data.get("zhineng_reply", {}).get("license", {}) if isinstance(data.get("zhineng_reply", {}).get("license"), dict) else {}
+    license_key = license_data.get("key") or data.get("zhineng_reply", {}).get("license_key", "")
     return {
         "search_keywords": data.get("search", {}).get("keywords", []),
         "sort_by": data.get("search", {}).get("sort_by", "latest"),
@@ -379,9 +379,9 @@ def _load_douyin_config_for_frontend():
         "min_video_stay": data.get("crawler", {}).get("min_video_stay", 3),
         "max_video_stay": data.get("crawler", {}).get("max_video_stay", 6),
         "max_comment_swipes": data.get("interaction", {}).get("max_comment_swipes", 2),
-        "max_ai_comment_reviews": data.get("interaction", {}).get("max_ai_comment_reviews", 20),
+        "max_zhineng_comment_reviews": data.get("interaction", {}).get("max_zhineng_comment_reviews", 20),
         "intent_keywords": ",".join(data.get("interaction", {}).get("intent_keywords", [])),
-        "keyword_override_ai": data.get("interaction", {}).get("keyword_override_ai", True),
+        "keyword_override_zhineng": data.get("interaction", {}).get("keyword_override_zhineng", True),
         "enable_like": data.get("interaction", {}).get("enable_like", True),
         "enable_author_follow": data.get("interaction", {}).get("enable_author_follow", True),
         "enable_video_comment": data.get("interaction", {}).get("enable_video_comment", True),
@@ -399,13 +399,15 @@ def _load_douyin_config_for_frontend():
         "mode3_reply_pool": data.get("interaction", {}).get("mode3_reply_pool", []),
         "mode3_max_intent_count": data.get("interaction", {}).get("mode3_max_intent_count", 100),
         "mode3_review_timeout_seconds": data.get("interaction", {}).get("mode3_review_timeout_seconds", 300),
-        "ai_enabled": data.get("ai_reply", {}).get("enabled", True),
-        "ai_base_url": data.get("ai_reply", {}).get("cloud_base_url", DEFAULT_LICENSE_SERVER_URL),
-        "ai_api_key": "",
-        "ai_model": data.get("ai_reply", {}).get("model", "deepseek-v4-flash"),
-        "ai_temperature": data.get("ai_reply", {}).get("temperature", 0.7),
-        "ai_max_tokens": data.get("ai_reply", {}).get("max_tokens", 120),
-        "ai_persona": data.get("ai_reply", {}).get("persona", "a_zhen"),
+        # 模式4：搜索→视频→作者主页→粉丝数判断→私信 配置回读
+        "mode4_pm_followers_threshold": data.get("interaction", {}).get("mode4_pm_followers_threshold", 1.0),
+        "zhineng_enabled": data.get("zhineng_reply", {}).get("enabled", True),
+        "zhineng_base_url": data.get("zhineng_reply", {}).get("cloud_base_url", DEFAULT_LICENSE_SERVER_URL),
+        "zhineng_api_key": "",
+        "zhineng_model": data.get("zhineng_reply", {}).get("model", "deepseek-v4-flash"),
+        "zhineng_temperature": data.get("zhineng_reply", {}).get("temperature", 0.7),
+        "zhineng_max_tokens": data.get("zhineng_reply", {}).get("max_tokens", 120),
+        "zhineng_persona": data.get("zhineng_reply", {}).get("persona", "a_zhen"),
         "license_key": "",
         "license_key_masked": mask_license_key(license_key),
         "has_license_key": bool(license_key),
@@ -418,9 +420,9 @@ def _load_douyin_config_for_frontend():
 
 def _save_douyin_config(config: AppConfig):
     previous_api_data = _load_yaml_file(DY_API_CONFIG_PATH)
-    previous_ai = previous_api_data.get("ai_reply", {}) if isinstance(previous_api_data.get("ai_reply"), dict) else {}
-    previous_license = previous_ai.get("license", {}) if isinstance(previous_ai.get("license"), dict) else {}
-    license_key = (config.license_key or "").strip() or previous_license.get("key", "") or previous_ai.get("license_key", "")
+    previous_zhineng = previous_api_data.get("zhineng_reply", {}) if isinstance(previous_api_data.get("zhineng_reply"), dict) else {}
+    previous_license = previous_zhineng.get("license", {}) if isinstance(previous_zhineng.get("license"), dict) else {}
+    license_key = (config.license_key or "").strip() or previous_license.get("key", "") or previous_zhineng.get("license_key", "")
     license_server_url = (config.license_server_url or "").strip() or previous_license.get("server_url", DEFAULT_LICENSE_SERVER_URL)
     # 读取已有用户配置，保留前端未覆盖的段落（如 anti_detection 防风控配置）
     previous_user_data = _load_yaml_file(DY_USER_CONFIG_PATH)
@@ -442,9 +444,9 @@ def _save_douyin_config(config: AppConfig):
         },
         "interaction": {
             "max_comment_swipes": config.max_comment_swipes,
-            "max_ai_comment_reviews": config.max_ai_comment_reviews,
+            "max_zhineng_comment_reviews": config.max_zhineng_comment_reviews,
             "intent_keywords": config.intent_keywords,
-            "keyword_override_ai": config.keyword_override_ai,
+            "keyword_override_zhineng": config.keyword_override_zhineng,
             "enable_like": config.enable_like,
             "enable_author_follow": config.enable_author_follow,
             "enable_video_comment": config.enable_video_comment,
@@ -462,6 +464,8 @@ def _save_douyin_config(config: AppConfig):
             "mode3_reply_pool": config.mode3_reply_pool,
             "mode3_max_intent_count": config.mode3_max_intent_count,
             "mode3_review_timeout_seconds": config.mode3_review_timeout_seconds,
+            # 模式4：搜索→视频→作者主页→粉丝数判断→私信 配置持久化
+            "mode4_pm_followers_threshold": config.mode4_pm_followers_threshold,
         }
     }
     # 夜间静默时段：前端只控总开关，start_hour/end_hour 从旧配置保留，避免被重置
@@ -486,20 +490,20 @@ def _save_douyin_config(config: AppConfig):
     }
     user_yaml_data["anti_detection"] = existing_anti
     # mode 与本地 LLM 凭据从旧配置继承，避免前端保存其他配置时把 mode 重置为 cloud 或清空凭据
-    prev_ai_mode = previous_ai.get("mode", "cloud")
-    prev_base_url = previous_ai.get("base_url", "")
-    prev_api_key = previous_ai.get("api_key", "")
+    prev_zhineng_mode = previous_zhineng.get("mode", "cloud")
+    prev_base_url = previous_zhineng.get("base_url", "")
+    prev_api_key = previous_zhineng.get("api_key", "")
     api_yaml_data = {
-        "ai_reply": {
-            "enabled": config.ai_enabled,
-            "mode": prev_ai_mode,
+        "zhineng_reply": {
+            "enabled": config.zhineng_enabled,
+            "mode": prev_zhineng_mode,
             "cloud_base_url": license_server_url,
             "base_url": prev_base_url,
             "api_key": prev_api_key,
-            "model": config.ai_model,
-            "temperature": config.ai_temperature,
-            "max_tokens": config.ai_max_tokens,
-            "persona": config.ai_persona,
+            "model": config.zhineng_model,
+            "temperature": config.zhineng_temperature,
+            "max_tokens": config.zhineng_max_tokens,
+            "persona": config.zhineng_persona,
             "license": {
                 "server_url": license_server_url,
                 "key": license_key,
@@ -513,11 +517,11 @@ def _save_douyin_config(config: AppConfig):
 def _get_license_config_for_platform(platform: str) -> dict:
     api_path = DY_API_CONFIG_PATH
     api_data = _load_yaml_file(api_path)
-    ai_reply = api_data.get("ai_reply", {}) if isinstance(api_data.get("ai_reply"), dict) else {}
-    license_data = ai_reply.get("license", {}) if isinstance(ai_reply.get("license"), dict) else {}
+    zhineng_reply = api_data.get("zhineng_reply", {}) if isinstance(api_data.get("zhineng_reply"), dict) else {}
+    license_data = zhineng_reply.get("license", {}) if isinstance(zhineng_reply.get("license"), dict) else {}
     return {
-        "key": (license_data.get("key") or ai_reply.get("license_key") or "").strip(),
-        "server_url": (license_data.get("server_url") or ai_reply.get("cloud_base_url") or DEFAULT_LICENSE_SERVER_URL).strip(),
+        "key": (license_data.get("key") or zhineng_reply.get("license_key") or "").strip(),
+        "server_url": (license_data.get("server_url") or zhineng_reply.get("cloud_base_url") or DEFAULT_LICENSE_SERVER_URL).strip(),
     }
 
 
@@ -536,18 +540,18 @@ def _verify_platform_license(platform: str, device_id: str = "") -> dict:
 def _save_platform_license(platform: str, license_key: str, server_url: str) -> None:
     api_path = DY_API_CONFIG_PATH
     api_data = _load_yaml_file(api_path)
-    ai_reply = api_data.get("ai_reply", {}) if isinstance(api_data.get("ai_reply"), dict) else {}
+    zhineng_reply = api_data.get("zhineng_reply", {}) if isinstance(api_data.get("zhineng_reply"), dict) else {}
     license_server_url = (server_url or "").strip() or DEFAULT_LICENSE_SERVER_URL
-    api_data["ai_reply"] = {
-        **ai_reply,
-        "enabled": ai_reply.get("enabled", True),
+    api_data["zhineng_reply"] = {
+        **zhineng_reply,
+        "enabled": zhineng_reply.get("enabled", True),
         "mode": "cloud",
         "cloud_base_url": license_server_url,
         "base_url": "",
         "api_key": "",
-        "model": ai_reply.get("model", "deepseek-v4-flash"),
-        "temperature": ai_reply.get("temperature", 0.7),
-        "max_tokens": ai_reply.get("max_tokens", 120),
+        "model": zhineng_reply.get("model", "deepseek-v4-flash"),
+        "temperature": zhineng_reply.get("temperature", 0.7),
+        "max_tokens": zhineng_reply.get("max_tokens", 120),
         "license": {
             "server_url": license_server_url,
             "key": (license_key or "").strip(),
@@ -901,7 +905,7 @@ def api_start_tasks(req: TaskStartRequest):
     try:
         license_info = _verify_platform_license(req.platform, device_id=req.devices[0] if req.devices else "")
         balance = license_info.get("balance_credits", 0)
-        # F1: 启动任务前校验余额，避免余额为 0 的用户启动后跑到 AI 环节才失败
+        # F1: 启动任务前校验余额，避免余额为 0 的用户启动后跑到 智能 环节才失败
         try:
             balance_val = float(balance)
         except (TypeError, ValueError):

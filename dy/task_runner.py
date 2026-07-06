@@ -15,7 +15,7 @@ from .actions.interaction import (
     DoubleClickLikeAction, GetCurrentVideoLinkAction
 )
 from .actions.locators import TikTokLocators as L
-from .ai_reply_agent import DYReplyAgent
+from .zhineng_reply_agent import DYReplyAgent
 from .db_manager import DBManager
 from .anti_detection import AntiDetectionEngine, BehaviorRandomizer, HumanSleep
 # 模式1：作者私信流（独立文件夹存放，复用模式2 上游链路）
@@ -24,6 +24,10 @@ from mode1 import Mode1Handler
 from mode2 import Mode2Handler
 # 模式3：自定义评论截流（独立文件夹存放，复用模式2 上游链路）
 from mode3 import Mode3Handler
+# 模式4：搜索→视频→作者主页→粉丝数判断→私信（模式三前半 + 模式一后半）
+from mode4 import Mode4Handler
+# 模式5：智能深度挖掘客户（智能评论 + 智能意向识别 + 楼中楼回复 + 同步私信）
+from mode5 import Mode5Handler
 
 logger = logging.getLogger(__name__)
 
@@ -149,10 +153,10 @@ class TikTokTaskFlow:
 
     def _selected_feature_chain_enabled(self):
         """当前是否启用了会连续改变页面状态的功能链路。
-        业务模式 1/2/3 均涉及页面跳转（作者主页/评论区/私信），必须屏蔽随机首页浏览行为。
+        业务模式 1/2/3/4/5 均涉及页面跳转（作者主页/评论区/私信），必须屏蔽随机首页浏览行为。
         """
         business_mode = self.config.get('interaction', {}).get('business_mode')
-        if business_mode in (1, 2, 3):
+        if business_mode in (1, 2, 3, 4, 5):
             return True
         keys = (
             "enable_author_follow",
@@ -230,6 +234,10 @@ class TikTokTaskFlow:
         - 首页推荐页顶部出现"推荐"/"关注"/"朋友"/"商城"/"直播"等首页专属Tab标签
         - 搜索结果视频页顶部有返回箭头或搜索上下文
         - 首页推荐页全屏视频不显示返回箭头
+
+        加固2：tabs 阈值从 ≥2 收紧到 ≥1，统一严格规则。
+        原因：部分抖音版本首页只显示单个 Tab（如"推荐"），或 Tab 文字被截断，
+        ≥2 会漏判；≥1 + 返回箭头判断已足够区分搜索视频流（搜索结果视频页必有返回箭头）。
         """
         try:
             if ui_xml is None:
@@ -237,14 +245,15 @@ class TikTokTaskFlow:
             if not ui_xml:
                 return False
             home_tabs = ("推荐", "关注", "朋友", "商城", "直播", "经验")
-            has_home_tabs = sum(1 for tab in home_tabs if tab in ui_xml) >= 2
+            matched_tabs = [tab for tab in home_tabs if tab in ui_xml]
+            has_home_tabs = len(matched_tabs) >= 1
             has_back_arrow = bool(re.search(r'content-desc="[^"]*(?:返回|回到搜索|上一页)[^"]*"', ui_xml))
             has_search_context = bool(re.search(r'content-desc="[^"]*搜索[^"]*"', ui_xml))
             has_live_entry = "LIVE" in ui_xml or "直播" in ui_xml
             is_home = has_home_tabs and not has_back_arrow and not has_search_context
             if is_home:
                 logger.warning(
-                    f"检测到首页推荐流: tabs≥2={has_home_tabs}, back_arrow={has_back_arrow}, "
+                    f"检测到首页推荐流: matched_tabs={matched_tabs}, back_arrow={has_back_arrow}, "
                     f"search_ctx={has_search_context}, live={has_live_entry}"
                 )
             return is_home
@@ -379,12 +388,14 @@ class TikTokTaskFlow:
         return True, result
 
     def _resolve_business_mode(self):
-        """解析业务模式：1=作者私信流，2=评论区截流，3=自定义评论截流。
+        """解析业务模式：1=作者私信流，2=评论区截流，3=自定义评论截流，
+        4=搜索→视频→作者主页→粉丝数判断→私信（模式三前半+模式一后半），
+        5=智能深度挖掘客户（智能评论+智能意向识别+楼中楼回复+同步私信）。
         缺省时由现有 enable_* 开关自动推断（向后兼容）。
         """
         interaction = self.config.get('interaction', {})
         mode = interaction.get('business_mode')
-        if mode in (1, 2, 3):
+        if mode in (1, 2, 3, 4, 5):
             logger.info(f"业务模式由 business_mode={mode} 指定")
             return mode
         # 自动推断
@@ -409,7 +420,7 @@ class TikTokTaskFlow:
             self.db.update_video_detail(video_id, action_event={"t": _now_str(), "phase": "B.1", "msg": "跳过点赞(限额/概率)"})
             self._interruptible_sleep(random.uniform(0.8, 2.0))
             return
-        self._report(current_action="执行 AI 智能算法加权互动")
+        self._report(current_action="执行 智能 智能算法加权互动")
         stable, liked = self._run_feature_safely(
             "点赞",
             lambda: self.runner.run_action(DoubleClickLikeAction),
@@ -478,9 +489,9 @@ class TikTokTaskFlow:
         完整链路委托给 Mode2Handler.execute：
             1. 单视频硬超时熔断
             2. 功能开关校验（business_mode=2 隐式启用评论 + 截流）
-            3. AI 评论生成 + B.4/B.5 策略决策
+            3. 智能 评论生成 + B.4/B.5 策略决策
             4. 一次打开评论区
-            5. [动作1] 发 AI 主评论（PostCommentAction）
+            5. [动作1] 发 智能 主评论（PostCommentAction）
             6. [动作2] 截流 + 楼中楼私信（ProcessCommentSectionAction + CommentLeadPmAction）
             7. 统一关闭评论区，无损回弹至视频页
         返回后由 _video_loop 触发 SwipeNextVideoAction 完成下滑切换。
@@ -523,10 +534,69 @@ class TikTokTaskFlow:
         elif result.get("skipped"):
             logger.info(f"模式2 跳过：{result.get('skip_reason', '未知原因')}")
 
+    def _pipeline_mode5_zhineng_mining(self, video_id, video_title, video_started_at):
+        """模式5：智能深度挖掘客户 — 智能评论 + 智能意向识别 + 楼中楼回复 + 同步私信。
+
+        完整链路委托给 Mode5Handler.execute：
+            1. 复用 OpenCommentSectionAction 打开评论区（模式2/3 成熟链路）
+            2. 智能生成并发送主评论（reply_agent.generate_reply）
+            3. 滚动审查大循环（智能意向识别 + 双天花板控制）
+            4. 识别到意向客户 → 楼中楼智能回复 + 同步发送私信
+            5. 关闭评论区面板（无损回弹至视频页）
+        返回后由 _video_loop 触发 SwipeNextVideoAction 完成下滑切换。
+        """
+        # 显式启用模式5：business_mode=5 时隐含启用智能深度挖掘链路
+        business_mode = self.config.get('interaction', {}).get('business_mode')
+        if business_mode == 5:
+            logger.info("business_mode=5 隐含启用智能深度挖掘客户链路")
+
+        # 执行前必须确认在视频页
+        self._check_stop()
+        if not self._recover_to_video_page("模式5-执行前"):
+            logger.warning("模式5 执行前无法确认视频页，跳过")
+            self.db.update_video_detail(video_id, action_event={
+                "t": _now_str(), "phase": "M5.0", "msg": "跳过(不在视频页)"
+            })
+            return
+
+        # 委托给 Mode5Handler 执行完整链路
+        handler = Mode5Handler(task_flow=self)
+        try:
+            result = handler.execute(
+                video_id=video_id,
+                video_title=video_title,
+                video_started_at=video_started_at,
+            )
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            logger.error(f"模式5 执行异常: {exc}")
+            result = {
+                "main_comment_sent": False,
+                "floor_reply_sent": 0,
+                "pm_sent": 0,
+                "intent_users": 0,
+                "scanned_count": 0,
+                "recovered": False,
+            }
+
+        # 记录执行结果到 DB（汇总日志）
+        floor_count = int(result.get("floor_reply_sent", 0))
+        pm_count = int(result.get("pm_sent", 0))
+        intent_count = int(result.get("intent_users", 0))
+        scanned = int(result.get("scanned_count", 0))
+        main_sent = bool(result.get("main_comment_sent", False))
+        if floor_count > 0 or pm_count > 0 or main_sent:
+            logger.info(f"模式5 汇总：主评={'成功' if main_sent else '失败'}"
+                        f"，意向识别 [{scanned}]，命中意向 ×{intent_count}"
+                        f"，楼中楼回复 ×{floor_count}，私信 ×{pm_count}")
+
     def _recover_after_pipeline(self, mode, reason):
         """按模式语义恢复页面状态。失败则重置并重进视频流。"""
         mode_label = {1: "作者私信流", 2: "评论区截流",
-                      3: "自定义评论截流"}.get(mode, f"模式{mode}")
+                      3: "自定义评论截流",
+                      4: "搜索→作者主页→私信",
+                      5: "智能深度挖掘客户"}.get(mode, f"模式{mode}")
         logger.info(f"恢复页面[{mode_label}]：{reason}")
         recovered = self._recover_to_video_page(f"{mode_label}-{reason}", max_back=5)
         if not recovered:
@@ -595,10 +665,63 @@ class TikTokTaskFlow:
             logger.info(f"模式3 汇总：主评={'成功' if main_sent else '失败'}"
                         f"，楼中楼回复 ×{floor_count}，意向客户 ×{intent_count}")
 
+    def _pipeline_mode4_author_dm(self, video_id, video_title, video_started_at):
+        """模式4：搜索→视频→作者主页→粉丝数判断→私信（模式三前半 + 模式一后半）。
+
+        阶段一（参考模式三前半部分）：搜索关键词 → 应用筛选 → 进入第一个视频
+        该段由 _video_loop 复用模式三上游链路完成，本方法接管视频就绪后的逻辑。
+
+        阶段二（借鉴模式一后半部分）：右滑进作者主页 → 取粉丝数 → 按私信粉丝数
+        阈值判断 → 私信/跳过 → 返回视频页。完整链路委托给 Mode4Handler.execute：
+            1. 首页流逃逸检测（严格版）
+            2. 视频页就绪确认
+            3. 单视频硬超时熔断
+            4. 功能开关校验（business_mode=4 隐式启用）
+            5. 限额 / 概率决策
+            6. 临时注入 mode4_pm_followers_threshold 阈值
+            7. 执行关注 + 私信（复用 FollowAuthorAction，由 _run_feature_safely 包裹）
+            8. 解析执行结果并落库
+        返回后由 _video_loop 触发 SwipeNextVideoAction 完成下滑切换。
+        """
+        # 显式启用模式4：business_mode=4 时隐含启用作者关注/私信
+        business_mode = self.config.get('interaction', {}).get('business_mode')
+        if business_mode == 4:
+            logger.info("business_mode=4 隐含启用模式4 链路（模式三前半+模式一后半）")
+
+        # 委托给 Mode4Handler 执行完整链路
+        handler = Mode4Handler(task_flow=self)
+        try:
+            result = handler.execute(
+                video_id=video_id,
+                video_title=video_title,
+                video_started_at=video_started_at,
+            )
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            logger.error(f"模式4 执行异常: {exc}")
+            result = {
+                "followed": False,
+                "private_message_sent": False,
+                "follower_count": "",
+                "skipped": False,
+                "skip_reason": f"异常: {exc}",
+            }
+
+        # 记录执行结果到 DB（汇总日志）
+        followed = bool(result.get("followed", False))
+        pm_sent = bool(result.get("private_message_sent", False))
+        if followed or pm_sent:
+            logger.info(f"模式4 汇总：关注={'成功' if followed else '未成功'}"
+                        f"，私信={'成功' if pm_sent else '未发送'}"
+                        f"{('，粉丝数=' + result.get('follower_count', '')) if result.get('follower_count') else ''}")
+        elif result.get("skipped"):
+            logger.info(f"模式4 跳过：{result.get('skip_reason', '未知原因')}")
+
     def start(self):
         """开始执行完整的采集与互动任务"""
         logger.info("=== 任务流开始 ===")
-        self._report(current_action="正在加载 AI 自动化运营引擎...", executed_action="启动任务")
+        self._report(current_action="正在加载 智能 自动化运营引擎...", executed_action="启动任务")
 
         # 夜间静默时段检查
         self.anti.check_night_mode(check_callback=self._check_stop)
@@ -621,7 +744,7 @@ class TikTokTaskFlow:
         self._check_stop()
         # 1. 确保抖音处于可用状态
         self.runner.launch_app()
-        self._report(current_action="正在配置 AI 专属全域云环境...", executed_action="拉起抖音")
+        self._report(current_action="正在配置 智能 专属全域云环境...", executed_action="拉起抖音")
 
         # 清理设备痕迹
         if self.config.get('anti_detection', {}).get('device_cleanup', {}).get('enabled', True):
@@ -983,7 +1106,7 @@ class TikTokTaskFlow:
                 "提取视频信息/分享链接",
                 lambda: self.runner.run_action(GetCurrentVideoLinkAction),
             )
-            self._report(current_action="AI 正在多维分析目标客群画像...", executed_action="提取视频信息")
+            self._report(current_action="智能 正在多维分析目标客群画像...", executed_action="提取视频信息")
             if not stable:
                 recovery_failures += 1
                 if recovery_failures >= 3 or not self._reset_and_reenter_video_flow("提取视频信息后恢复失败"):
@@ -1025,7 +1148,7 @@ class TikTokTaskFlow:
                 # B. 执行视频级互动
                 video_id = share_token if share_token else str(hash(description))
 
-                # 提取视频标题用于AI生成评论
+                # 提取视频标题用于智能生成评论
                 video_title = self._extract_title_from_description(description)
 
                 # B.0 记录视频入库，如果已处理过则跳过
@@ -1071,6 +1194,17 @@ class TikTokTaskFlow:
                         # 上游"搜索→视频"链路由 _video_loop 复用，handler 仅接管评论区内的逻辑
                         self._pipeline_mode3_custom_comment(video_id, video_title, video_started_at)
                         pipeline_ok = self._recover_after_pipeline(3, "自定义评论截流结束")
+                    elif mode == 4:
+                        # 模式4：搜索→视频→作者主页→粉丝数判断→私信
+                        # 阶段一（参考模式三前半）上游链路由 _video_loop 复用，
+                        # 阶段二（借鉴模式一后半）右滑进主页+粉丝数判断+私信由 handler 接管
+                        self._pipeline_mode4_author_dm(video_id, video_title, video_started_at)
+                        pipeline_ok = self._recover_after_pipeline(4, "搜索→作者主页→私信结束")
+                    elif mode == 5:
+                        # 模式5：智能深度挖掘客户（智能评论+智能意向识别+楼中楼回复+同步私信）
+                        # 上游"搜索→视频"链路由 _video_loop 复用，handler 仅接管评论区内的逻辑
+                        self._pipeline_mode5_zhineng_mining(video_id, video_title, video_started_at)
+                        pipeline_ok = self._recover_after_pipeline(5, "智能深度挖掘客户结束")
                     else:
                         logger.info("模式0：仅执行全局点赞，无额外互动")
 
@@ -1111,6 +1245,20 @@ class TikTokTaskFlow:
                 # 正常滑动到下一个视频
                 self._report(current_action="智能流转至下一个高潜流量节点")
                 self.runner.run_action(SwipeNextVideoAction)
+
+            # 加固1：下滑后立即检测首页流逃逸（填补下滑到下一轮检测之间的间隙）
+            # 抖音偶发会在下滑时插入推荐流，若不立即捕获会停留在首页刷视频。
+            # 检测到则立即重置回搜索流，避免在首页停留。
+            self._check_stop()
+            if self._is_home_feed_page():
+                logger.warning("下滑后立即检测到首页推荐流逃逸，触发重置回搜索流")
+                self._report(current_action="检测到首页流逃逸，正在重置回搜索流")
+                if not self._reset_and_reenter_video_flow("下滑后首页流逃逸"):
+                    logger.warning("下滑后首页流逃逸重置失败，将在下一轮循环继续尝试恢复")
+                    recovery_failures += 1
+                else:
+                    logger.info("下滑后首页流逃逸已恢复，继续下一轮循环")
+                continue
 
             if self._selected_feature_chain_enabled():
                 logger.debug("执行功能选择已启用，跳过回看/首页推荐流随机行为")

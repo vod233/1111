@@ -5,7 +5,7 @@
     步骤2: 点击搜索框            （上游 EnterSearchAction）
     步骤3: 搜索关键词            （上游 EnterSearchAction）
     步骤4: 点开评论区            （handler → OpenCommentSectionAction）
-    步骤5: 先评论                （handler → PostCommentAction 发 AI 主评）
+    步骤5: 先评论                （handler → PostCommentAction 发 智能 主评）
     步骤6: 识别意向客户          （handler → ProcessCommentSectionAction 扫描）
     步骤7: 楼中楼意向客户评论    （handler → ProcessCommentSectionAction 楼中楼回复）
     步骤8: 私信意向客户          （handler → CommentLeadPmAction 私信评论者）
@@ -57,7 +57,7 @@ class Mode2Handler:
     设计要点：
         1. 一次打开闭环：评论区只展开一次，发主评 + 截流 + 私信在同一展开
            面板内闭环完成，避免反复打开评论区造成页面状态污染。
-        2. 双段动作：[动作1] 发 AI 主评论；[动作2] 截流 + 楼中楼私信评论者。
+        2. 双段动作：[动作1] 发 智能 主评论；[动作2] 截流 + 楼中楼私信评论者。
         3. 截流 + 私信链路下沉到 _run_comment_lead_safely（B.4 + B.5），
            复用 ProcessCommentSectionAction / CommentLeadPmAction，禁止重写。
     """
@@ -70,7 +70,7 @@ class Mode2Handler:
         self.config = task_flow.config
         self.db = task_flow.db
         self.anti = task_flow.anti
-        # 复用 task_flow 的 reply_agent（AI 评论生成器）
+        # 复用 task_flow 的 reply_agent（智能 评论生成器）
         self.reply_agent = task_flow.reply_agent
 
     @property
@@ -203,7 +203,7 @@ class Mode2Handler:
             result["skip_reason"] = "功能关闭"
             return result
 
-        # ===== 步骤2：生成 AI 评论（供 [动作1] 使用） =====
+        # ===== 步骤2：生成 智能 评论（供 [动作1] 使用） =====
         comment_text = ""
         if enable_comment and self.anti.can_do('comment') \
                 and self.tf._probability_allows('comment'):
@@ -272,15 +272,15 @@ class Mode2Handler:
                 result["skip_reason"] = "打开评论区失败"
                 return result
 
-        # ===== 步骤5：先评论（在展开的评论区发 AI 主评） =====
+        # ===== 步骤5：先评论（在展开的评论区发 智能 主评） =====
         if comment_text:
             self.tf._check_stop()
-            self.tf._report(current_action="步骤5: 发送AI主评论")
+            self.tf._report(current_action="步骤5: 发送智能主评论")
             logger.info(f"【模式2·步骤5】先评论：{comment_text[:50]}")
             if self.reply_agent.is_enabled():
-                logger.info(f"🤖 AI 生成回复: {comment_text}")
-            self.db.save_ai_reply(video_id, note_title=video_title,
-                                  ai_reply=comment_text)
+                logger.info(f"🤖 智能 生成回复: {comment_text}")
+            self.db.save_zhineng_reply(video_id, note_title=video_title,
+                                  zhineng_reply=comment_text)
             try:
                 commented = self.tf.runner.run_action(PostCommentAction, comment_text)
             except InterruptedError:
@@ -302,10 +302,10 @@ class Mode2Handler:
                 })
             self.tf._interruptible_sleep(random.uniform(0.8, 2.0))
         elif enable_comment:
-            self.db.save_ai_reply(video_id, note_title=video_title, ai_reply="")
+            self.db.save_zhineng_reply(video_id, note_title=video_title, zhineng_reply="")
             logger.info("未生成可发布的回复，跳过评论环节。")
             self.db.update_video_detail(video_id, action_event={
-                "t": _now_str(), "phase": "B.3", "msg": "AI未生成评论",
+                "t": _now_str(), "phase": "B.3", "msg": "智能未生成评论",
             })
 
         # ===== 步骤6+7+8：识别意向客户 → 楼中楼回复 → 私信意向客户 =====
@@ -420,7 +420,7 @@ class Mode2Handler:
                 "lead_reply_text": str,
             }
         """
-        feature_name = "评论区AI截流/楼中楼回复"
+        feature_name = "评论区智能截流/楼中楼回复"
         # FIX(单视频卡死): 把 max_seconds_per_video 预算换算成绝对截止时间戳，
         # 下沉给 B.4 评论区扫描循环和 B.5 私信链路，使最耗时的楼中楼/私信全链路
         # 也受单视频熔断约束，而不是只在 B.x 之间做检查点。
@@ -489,7 +489,7 @@ class Mode2Handler:
             lead_reply_sent = bool(getattr(action_instance, 'lead_reply_sent', False))
             # FIX-05: 同时读取意向评论文本，供 B.5 重新定位节点
             lead_comment_text = getattr(action_instance, 'lead_comment_text', '') or ''
-            # 读取 AI 生成的回复文本，供 DB 记录
+            # 读取 智能 生成的回复文本，供 DB 记录
             lead_reply_text = getattr(action_instance, 'lead_reply_text', '') or ''
             # 兜底策略私信计数（_fallback_reply_and_dm_top_comments 内部完成的私信）
             lead_pm_fallback_count = int(getattr(action_instance, 'lead_pm_sent_count', 0) or 0)

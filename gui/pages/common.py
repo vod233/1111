@@ -1,6 +1,6 @@
 """公共层：主题色访问 + API Worker + BasePage + 公共 widget 工厂。
 
-千伴AI员工 · 现代扁平暗黑设计系统
+千伴智能员工 · 现代扁平暗黑设计系统
 - 字体：Microsoft YaHei UI（界面） + JetBrains Mono / Consolas（数值）
 - 主色：#6366F1（靛蓝，唯一强调色）
 - 底色层级：bg_base #0A0E14 / bg_surface #11161F / bg_raise #161C28 / bg_hover #1E2533

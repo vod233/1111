@@ -17,7 +17,7 @@ PORT = int(os.environ.get("SSH_PORT", "22"))
 
 NGINX_CONF = "/www/server/panel/vhost/nginx/lcjx.yun.conf"
 
-# 要追加的反代规则（紧跟现有 social-ai-credit-api location 块之后）
+# 要追加的反代规则（紧跟现有 social-zhineng-credit-api location 块之后）
 NGINX_SNIPPET = """
     location /social-account-api/ {
         proxy_pass http://127.0.0.1:8200/;
@@ -32,10 +32,10 @@ NGINX_SNIPPET = """
     }
 """
 
-# 锚点：在 social-ai-credit-api location 块结束的 } 后插入
+# 锚点：在 social-zhineng-credit-api location 块结束的 } 后插入
 # 现有结构：line 203 是 "    }"，line 204 是空行，line 205 是 "    location = /juxing-assistant.apk {"
-# 我们在 "    location /social-ai-credit-api/" 块的结尾 "}" 之后插入
-ANCHOR = """    location /social-ai-credit-api/ {
+# 我们在 "    location /social-zhineng-credit-api/" 块的结尾 "}" 之后插入
+ANCHOR = """    location /social-zhineng-credit-api/ {
         proxy_pass http://127.0.0.1:8020/api/;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

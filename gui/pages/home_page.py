@@ -1,4 +1,4 @@
-"""首页：千伴AI员工群控台，展示今日自动化运营数据总览。
+"""首页：千伴智能员工群控台，展示今日自动化运营数据总览。
 
 升级要点（UI 爆改）：
 - 8 个 KPI 改为四件套卡片（标签 + 等宽数值 + 趋势 + 昨日对比）
@@ -92,7 +92,7 @@ class HomePage(BasePage):
 
     def __init__(self, parent=None):
         super().__init__(
-            title="千伴AI员工 · 群控台",
+            title="千伴智能员工 · 群控台",
             subtitle="今日自动化运营数据总览（每 3 秒自动刷新）",
             parent=parent,
         )
@@ -116,7 +116,7 @@ class HomePage(BasePage):
         # key 用于从 stats 取值 + QSettings 昨日缓存键
         self.kpi_defs = [
             ("videos",    "今日自动化处理量",   "context_color", ""),
-            ("comments",  "AI智能语义响应",     "green",        ""),
+            ("comments",  "智能语义响应",     "green",        ""),
             ("follows",   "对标账号精准锁定",   "yellow",       ""),
             ("likes",     "高意向私域触达",     "pink",         ""),
             ("e",         "高潜客群转化率",     "context_color", "%"),
@@ -141,8 +141,8 @@ class HomePage(BasePage):
             metric_layout.addLayout(row)
         self.content_layout.addWidget(metric_card)
 
-        # ====== 卡片2：AI 矩阵品牌综合指数（环形仪表盘） ======
-        index_card, index_layout = make_card_frame("AI 矩阵品牌综合指数")
+        # ====== 卡片2：智能 矩阵品牌综合指数（环形仪表盘） ======
+        index_card, index_layout = make_card_frame("智能 矩阵品牌综合指数")
         self.ring = RingGauge()
         index_layout.addWidget(self.ring)
         self.content_layout.addWidget(index_card)

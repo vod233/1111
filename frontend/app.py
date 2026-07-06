@@ -16,7 +16,7 @@ st.set_page_config(page_title="抖音自动化群控系统", page_icon="🎵", l
 # 后端端口由 launcher 启动时动态分配并注入 APP_API_PORT，兼容固定 8000
 API_PORT = os.environ.get("APP_API_PORT", "8000")
 API_BASE_URL = f"http://127.0.0.1:{API_PORT}/api"
-CREDIT_API_BASE = os.environ.get("APP_CREDIT_API_BASE", "https://lcjx.yun/social-ai-credit-api")
+CREDIT_API_BASE = os.environ.get("APP_CREDIT_API_BASE", "https://lcjx.yun/social-zhineng-credit-api")
 
 
 # ============================================================
@@ -899,7 +899,7 @@ def _load_license_key() -> str:
         cfg_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dy", "config", "api_settings.yaml")
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
-        return (cfg.get("ai_reply", {}).get("license", {}).get("key", "") or "").strip()
+        return (cfg.get("zhineng_reply", {}).get("license", {}).get("key", "") or "").strip()
     except Exception:
         return ""
 
@@ -953,12 +953,12 @@ def get_license_status():
         resp = requests.get(f"{API_BASE_URL}/config?platform=douyin", timeout=5)
         if resp.status_code == 200:
             config = resp.json().get("config", {})
-            ai_enabled = config.get("ai_enabled", False)
+            zhineng_enabled = config.get("zhineng_enabled", False)
             has_license = config.get("has_license_key", False)
-            return {"ai_enabled": ai_enabled, "license_valid": has_license}
+            return {"zhineng_enabled": zhineng_enabled, "license_valid": has_license}
     except:
         pass
-    return {"ai_enabled": False, "license_valid": False}
+    return {"zhineng_enabled": False, "license_valid": False}
 
 
 @st.dialog("充值积分")
@@ -1071,15 +1071,15 @@ def _render_recharge_dialog():
 
 # 菜单定义（模块级常量，避免 rerun 重复构造）
 MENU_ITEMS = [
-    {"id": "设备管理", "label": "AI员工群控管理"},
-    {"id": "搜索与基础控制", "label": "AI搜索控制大模型"},
-    {"id": "自定义执行功能选择", "label": "AI功能自主选项"},
-    {"id": "自定义意向关键词", "label": "AI深度挖掘客户"},
-    {"id": "作者私信策略", "label": "AI员工话术私信调整"},
-    {"id": "流程控制", "label": "AI一键控制开关"},
-    {"id": "AI截流获客策略", "label": "AI员工工作调整台"},
-    {"id": "实时任务监控", "label": "AI员工工作动向"},
-    {"id": "获客数据看板", "label": "AI获客面板员工走向"},
+    {"id": "设备管理", "label": "智能员工群控管理"},
+    {"id": "搜索与基础控制", "label": "智能搜索控制大模型"},
+    {"id": "自定义执行功能选择", "label": "智能功能自主选项"},
+    {"id": "自定义意向关键词", "label": "智能深度挖掘客户"},
+    {"id": "作者私信策略", "label": "智能员工话术私信调整"},
+    {"id": "流程控制", "label": "智能一键控制开关"},
+    {"id": "智能截流获客策略", "label": "智能员工工作调整台"},
+    {"id": "实时任务监控", "label": "智能员工工作动向"},
+    {"id": "获客数据看板", "label": "智能获客面板员工走向"},
     {"id": "视频处理设置", "label": "视频处理设置"},
 ]
 
@@ -1088,7 +1088,7 @@ def _render_sidebar(device_status, license_info):
     """渲染侧边栏（在 fragment 外，仅顶层 rerun 时执行）"""
     with st.sidebar:
         st.markdown('<div class="sb-title-marker"></div>', unsafe_allow_html=True)
-        if st.button("AI运营员工群控台", key="sb_home_title", use_container_width=True):
+        if st.button("智能运营员工群控台", key="sb_home_title", use_container_width=True):
             st.session_state.current_page = "首页"
             st.rerun()
 
@@ -1099,8 +1099,8 @@ def _render_sidebar(device_status, license_info):
                 <span>设备 {'已连接' if device_status['connected'] else '未连接'}</span>
             </div>
             <div class="sidebar-status-item">
-                <span class="status-dot {'online' if license_info['ai_enabled'] else 'offline'}"></span>
-                <span>AI {'已启用' if license_info['ai_enabled'] else '未启用'}</span>
+                <span class="status-dot {'online' if license_info['zhineng_enabled'] else 'offline'}"></span>
+                <span>智能 {'已启用' if license_info['zhineng_enabled'] else '未启用'}</span>
             </div>
             <div class="sidebar-status-item">
                 <span class="status-dot {'online' if license_info['license_valid'] else 'offline'}"></span>
@@ -1227,7 +1227,7 @@ def _render_auth_page():
     st.markdown('<div class="auth-wrap">', unsafe_allow_html=True)
     st.markdown(
         '<div class="auth-brand">'
-        '<h1 class="auth-brand-title">抖音AI群控</h1>'
+        '<h1 class="auth-brand-title">抖音智能群控</h1>'
         '<p class="auth-brand-sub">请登录账号后进入管理面板</p>'
         '</div>',
         unsafe_allow_html=True,

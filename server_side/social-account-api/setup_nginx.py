@@ -1,4 +1,4 @@
-"""查找 Nginx 中 social-ai-credit-api 反代规则，追加 social-account-api 反代。
+"""查找 Nginx 中 social-zhineng-credit-api 反代规则，追加 social-account-api 反代。
 
 用法：
     $env:SSH_PASS='your_password'
@@ -44,21 +44,21 @@ def main() -> int:
     code, out, err = run(ssh, f"cp {NGINX_CONF} {backup} && echo 'backup: {backup}'")
     print(out)
 
-    # 2. 查找 social-ai-credit-api 反代规则（包含上下文）
-    print("=== 查找 social-ai-credit-api 反代规则 ===")
-    code, out, err = run(ssh, f"grep -n 'social-ai-credit-api\\|social-account-api' {NGINX_CONF}")
+    # 2. 查找 social-zhineng-credit-api 反代规则（包含上下文）
+    print("=== 查找 social-zhineng-credit-api 反代规则 ===")
+    code, out, err = run(ssh, f"grep -n 'social-zhineng-credit-api\\|social-account-api' {NGINX_CONF}")
     print(out)
     if err.strip():
         print("STDERR:", err)
 
-    # 3. 提取包含 social-ai-credit-api 的 location 块（grep -A 30 上下文）
-    print("\n=== social-ai-credit-api 反代规则上下文（前40行起）===")
-    code, out, err = run(ssh, f"grep -n -B2 -A20 'social-ai-credit-api' {NGINX_CONF} | head -80")
+    # 3. 提取包含 social-zhineng-credit-api 的 location 块（grep -A 30 上下文）
+    print("\n=== social-zhineng-credit-api 反代规则上下文（前40行起）===")
+    code, out, err = run(ssh, f"grep -n -B2 -A20 'social-zhineng-credit-api' {NGINX_CONF} | head -80")
     print(out)
 
-    # 4. 查看现有 social-ai-credit.service 监听端口（参考）
-    print("\n=== social-ai-credit 服务监听端口 ===")
-    code, out, err = run(ssh, "systemctl cat social-ai-credit.service 2>/dev/null | grep -E 'ExecStart|Environment' | head -10")
+    # 4. 查看现有 social-zhineng-credit.service 监听端口（参考）
+    print("\n=== social-zhineng-credit 服务监听端口 ===")
+    code, out, err = run(ssh, "systemctl cat social-zhineng-credit.service 2>/dev/null | grep -E 'ExecStart|Environment' | head -10")
     print(out)
 
     ssh.close()

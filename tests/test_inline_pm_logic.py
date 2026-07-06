@@ -84,14 +84,14 @@ class FakeSelector:
 
 class MockedProcessCommentSectionAction(ProcessCommentSectionAction):
     """
-    重载与 UI/AI 相关的真实调用，仅保留核心状态机。
+    重载与 UI/智能 相关的真实调用，仅保留核心状态机。
     """
     def __init__(self, config, comments=None, intent_indices=None, pm_success=True, pm_return_ok=True, pm_results=None):
         self.d = FakeDevice()
         self.app = None
         self.config = config
         self.comments = comments or []
-        # 哪些索引的评论会被 AI 判为意向评论
+        # 哪些索引的评论会被 智能 判为意向评论
         self.intent_indices = set(intent_indices or [])
         # 模拟私信成功/失败：支持单一布尔值或按调用次数的列表
         self.pm_results = pm_results
@@ -100,7 +100,7 @@ class MockedProcessCommentSectionAction(ProcessCommentSectionAction):
         self._pm_called_count = 0
         self._closed = False
 
-    def _process_current_screen_comments(self, processed_comments, ai_agent, video_title, keyword, remaining_reviews, custom_keywords=None):
+    def _process_current_screen_comments(self, processed_comments, zhineng_agent, video_title, keyword, remaining_reviews, custom_keywords=None):
         for idx, text in enumerate(self.comments):
             if idx in processed_comments:
                 continue
@@ -147,7 +147,7 @@ class TestInlinePMLogic(unittest.TestCase):
         return {
             "interaction": {
                 "max_comment_swipes": 2,
-                "max_ai_comment_reviews": 20,
+                "max_zhineng_comment_reviews": 20,
                 "max_intent_comments_per_video": max_intent,
                 "enable_comment_lead_pm": enable_lead_pm,
                 "fallback_top_comment_count": 5,
@@ -239,7 +239,7 @@ class TestInlinePMLogic(unittest.TestCase):
         fallback_called = {"called": False}
 
         class ActionWithFallback(MockedProcessCommentSectionAction):
-            def _fallback_reply_and_dm_top_comments(self, ai_agent, video_title, keyword, max_count=5, do_dm=False):
+            def _fallback_reply_and_dm_top_comments(self, zhineng_agent, video_title, keyword, max_count=5, do_dm=False):
                 fallback_called["called"] = True
                 fallback_called["do_dm"] = do_dm
                 self.lead_reply_fallback_count = 1
@@ -265,7 +265,7 @@ class TestInlinePMLogic(unittest.TestCase):
         fallback_called = {"called": False}
 
         class ActionWithFallback(MockedProcessCommentSectionAction):
-            def _fallback_reply_and_dm_top_comments(self, ai_agent, video_title, keyword, max_count=5, do_dm=False):
+            def _fallback_reply_and_dm_top_comments(self, zhineng_agent, video_title, keyword, max_count=5, do_dm=False):
                 fallback_called["called"] = True
                 return 0
 

@@ -1,4 +1,4 @@
-"""AI员工私信话术调整页：配置作者私信话术与评论区私信话术。"""
+"""智能员工私信话术调整页：配置作者私信话术与评论区私信话术。"""
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
 
 from .common import (
@@ -9,11 +9,11 @@ from .common import (
 
 
 class MessagePage(BasePage):
-    """AI员工私信话术调整页。"""
+    """智能员工私信话术调整页。"""
 
     def __init__(self, parent=None):
         super().__init__(
-            title="AI员工私信话术调整",
+            title="智能员工私信话术调整",
             subtitle="设置作者私信话术《话术要合规矩》。",
             parent=parent,
         )

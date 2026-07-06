@@ -49,7 +49,7 @@ def _enable_dark_titlebar(window_title: str) -> None:
 def get_base_dir() -> str:
     """定位项目根目录（兼容源码运行与 PyInstaller 打包后运行）。"""
     if getattr(sys, "frozen", False):
-        # 打包后：exe 在 dist/抖音AI群控/，依赖在同级 _internal/
+        # 打包后：exe 在 dist/抖音智能群控/，依赖在同级 _internal/
         return os.path.dirname(sys.executable)
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -193,7 +193,7 @@ def main():
         _log("前端就绪")
 
         window = webview.create_window(
-            "抖音AI群控",
+            "抖音智能群控",
             url=f"http://127.0.0.1:{ui_port}",
             width=1440,
             height=900,
@@ -206,7 +206,7 @@ def main():
 
         def on_loaded():
             # 窗口加载完成后设置标题栏深色，与 UI 配色统一
-            _enable_dark_titlebar("抖音AI群控")
+            _enable_dark_titlebar("抖音智能群控")
 
         window.events.closing += on_closing
         window.events.loaded += on_loaded

@@ -14,7 +14,7 @@ class VideoPage(BasePage):
     def __init__(self, parent=None):
         super().__init__(
             title="员工操作速度与数量调节",
-            subtitle="控制AI员工处理视频数量与页面停留时长。",
+            subtitle="控制智能员工处理视频数量与页面停留时长。",
             parent=parent,
         )
         self._config = {}

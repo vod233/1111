@@ -1,6 +1,6 @@
 """服务器端运行：在 lcjx.yun.conf 中追加 social-account-api 反代规则。
 
-策略：在 "location /social-ai-credit-api/" 那一行之前插入新 location 块。
+策略：在 "location /social-zhineng-credit-api/" 那一行之前插入新 location 块。
 幂等：若已存在 social-account-api 则跳过。
 """
 import sys
@@ -20,7 +20,7 @@ SNIPPET = """    location /social-account-api/ {
     }
 """
 
-ANCHOR = "    location /social-ai-credit-api/ {"
+ANCHOR = "    location /social-zhineng-credit-api/ {"
 
 with open(CONF, "r", encoding="utf-8") as f:
     content = f.read()

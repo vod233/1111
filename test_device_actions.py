@@ -136,7 +136,7 @@ def main():
 
     # 11. 测试评论区截流
     if comment_section_ok:
-        print("\n>>> 步骤 11: 测试评论区AI截流")
+        print("\n>>> 步骤 11: 测试评论区智能截流")
         lead_ok = test_step("ProcessCommentSectionAction", lambda: runner.run_action(
             ProcessCommentSectionAction,
             video_title="测试视频",

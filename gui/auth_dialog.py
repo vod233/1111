@@ -100,7 +100,7 @@ class LoginDialog(QDialog):
 
     # ---------- UI 构建 ----------
     def _build_ui(self):
-        self.setWindowTitle("抖音AI群控 · 账号登录")
+        self.setWindowTitle("抖音智能群控 · 账号登录")
         self.setFixedSize(440, 540)
 
         # 外层容器（背景色）
@@ -123,7 +123,7 @@ class LoginDialog(QDialog):
         layout.setSpacing(12)
 
         # 标题
-        title = QLabel("抖音AI群控")
+        title = QLabel("抖音智能群控")
         title.setAlignment(Qt.AlignCenter)
         title.setFont(self._title_font())
         title.setStyleSheet(f"color: {self.THEME['text']}; border: none; background: transparent;")

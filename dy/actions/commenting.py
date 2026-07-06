@@ -4,7 +4,7 @@ import random
 import logging
 from .base_action import BaseAction
 from .locators import TikTokLocators as L
-from ..ai_reply_agent import DYReplyAgent
+from ..zhineng_reply_agent import DYReplyAgent
 from ..anti_detection import HumanSleep
 
 logger = logging.getLogger(__name__)
@@ -441,13 +441,13 @@ class ProcessCommentSectionAction(BaseAction):
     """处理评论区内容逻辑 (滑动并解析评论)"""
     def execute(self):
         logger.info("开始处理评论区内容...")
-        ai_agent = DYReplyAgent(self.config)
+        zhineng_agent = DYReplyAgent(self.config)
         video_title = getattr(self, 'video_title', "")
         keyword = getattr(self, 'keyword', "")
 
         interaction_config = self.config.get('interaction', {})
         max_swipes = int(interaction_config.get('max_comment_swipes', 2))
-        max_reviews = int(interaction_config.get('max_ai_comment_reviews', 20))
+        max_reviews = int(interaction_config.get('max_zhineng_comment_reviews', 20))
         custom_keywords = interaction_config.get('intent_keywords', [])
         processed_comments = set()
         swipe_count = 0
@@ -456,7 +456,7 @@ class ProcessCommentSectionAction(BaseAction):
         # 保存意向评论信息（供 B.5 楼中楼私信评论者复用）
         self.lead_comment_node = None
         self.lead_comment_text = ""
-        self.lead_reply_text = ""  # 保存 AI 生成的回复文本，供 DB 记录
+        self.lead_reply_text = ""  # 保存 智能 生成的回复文本，供 DB 记录
         self.lead_reply_sent = False
         self.lead_pm_sent_count = 0  # 私信成功数（供 DB 记录）
         self.intent_processed_count = 0  # 已处理的意向评论数
@@ -479,14 +479,14 @@ class ProcessCommentSectionAction(BaseAction):
 
             found_target, reviewed_now, should_break, lead_info = self._process_current_screen_comments(
                 processed_comments,
-                ai_agent,
+                zhineng_agent,
                 video_title,
                 keyword,
                 max_reviews - reviewed_count,
                 custom_keywords,
             )
             reviewed_count += reviewed_now
-            logger.info(f"AI 已识别评论 {reviewed_count}/{max_reviews} 条")
+            logger.info(f"智能 已识别评论 {reviewed_count}/{max_reviews} 条")
 
             # 检查是否已达到意向评论处理上限
             if self.intent_processed_count >= max_intent_comments:
@@ -539,7 +539,7 @@ class ProcessCommentSectionAction(BaseAction):
                     break
 
             if reviewed_count >= max_reviews:
-                logger.info("已达到 AI 评论识别上限，停止继续扫描评论区")
+                logger.info("已达到 智能 评论识别上限，停止继续扫描评论区")
                 break
 
             if _xpath_exists(self.d, L.COMMENT_NO_MORE_TEXT):
@@ -565,7 +565,7 @@ class ProcessCommentSectionAction(BaseAction):
         if self.lead_comment_node is None and self.intent_processed_count == 0:
             fallback_top_n = int(self.config.get('interaction', {}).get('fallback_top_comment_count', 5) or 5)
             fallback_count = self._fallback_reply_and_dm_top_comments(
-                ai_agent, video_title, keyword, max_count=fallback_top_n,
+                zhineng_agent, video_title, keyword, max_count=fallback_top_n,
                 do_dm=keep_open_after_lead,  # 复用 task_runner 已做好的 enable_lead_pm + 配额 + 概率检查
             )
             if fallback_count > 0:
@@ -577,7 +577,7 @@ class ProcessCommentSectionAction(BaseAction):
         logger.info("评论区处理完毕，关闭面板")
         return self._close_comment_section()
 
-    def _process_current_screen_comments(self, processed_comments, ai_agent, video_title, keyword, remaining_reviews, custom_keywords=None):
+    def _process_current_screen_comments(self, processed_comments, zhineng_agent, video_title, keyword, remaining_reviews, custom_keywords=None):
         logger.info("正在解析当前屏幕可见评论...")
         # FIX-XPATH: 只匹配评论卡片容器(k4x)内的 TextView，而非全页面 //android.widget.TextView。
         # 全页面匹配会捕获用户名、时间戳、点赞数、导航栏等大量非评论节点，
@@ -606,9 +606,9 @@ class ProcessCommentSectionAction(BaseAction):
                 if not self._is_reviewable_comment(text):
                     continue
                 reviewed_count += 1
-                if ai_agent.is_intent_comment(text, video_title=video_title, keyword=keyword, custom_keywords=custom_keywords):
-                    logger.info(f"🎯 AI 识别到意向评论: {text}")
-                    sent = self._interact_with_potential_customer(node, text, ai_agent, video_title, keyword)
+                if zhineng_agent.is_intent_comment(text, video_title=video_title, keyword=keyword, custom_keywords=custom_keywords):
+                    logger.info(f"🎯 智能 识别到意向评论: {text}")
+                    sent = self._interact_with_potential_customer(node, text, zhineng_agent, video_title, keyword)
                     # 无论 sent 真假，识别到意向评论后都停止扫描：
                     #   sent=True：任务完成
                     #   sent=False：发送失败，EditText 可能已乱，继续扫描只会重复失败
@@ -652,8 +652,8 @@ class ProcessCommentSectionAction(BaseAction):
         ignored = {"作者", "置顶", "回复", "展开", "查看更多回复", "赞", "分享"}
         return clean not in ignored
 
-    def _interact_with_potential_customer(self, comment_node, comment_text, ai_agent, video_title, keyword):
-        comment_to_send = ai_agent.generate_lead_reply(
+    def _interact_with_potential_customer(self, comment_node, comment_text, zhineng_agent, video_title, keyword):
+        comment_to_send = zhineng_agent.generate_lead_reply(
             comment_text,
             video_title=video_title,
             keyword=keyword,
@@ -1006,7 +1006,7 @@ class ProcessCommentSectionAction(BaseAction):
             HumanSleep.sleep(custom_range=(0.8, 1.2))
         return targets
 
-    def _fallback_reply_and_dm_top_comments(self, ai_agent, video_title, keyword, max_count=5, do_dm=False):
+    def _fallback_reply_and_dm_top_comments(self, zhineng_agent, video_title, keyword, max_count=5, do_dm=False):
         """无意向客户兜底（错杀保底）：依次对前 N 位一级路人评论者执行"回复 + 私信"。
 
         逐人原子处理（回复→紧接私信→返回评论区），相比"先全回复再全私信"对 UI 抖动更稳健，
@@ -1044,7 +1044,7 @@ class ProcessCommentSectionAction(BaseAction):
                 # 首条评论常被面板标题遮挡导致坐标点击失效，先轻滑复位
                 self._scroll_to_reveal_top(distance_px=120)
             try:
-                if self._fallback_handle_one(text, ai_agent, video_title, keyword, do_dm, lead_pm_messages):
+                if self._fallback_handle_one(text, zhineng_agent, video_title, keyword, do_dm, lead_pm_messages):
                     self.lead_reply_fallback_count += 1
             except TimeoutError:
                 logger.warning(f"兜底：处理第 {i + 1} 人时单视频超时，提前结束")
@@ -1054,7 +1054,7 @@ class ProcessCommentSectionAction(BaseAction):
         logger.info(f"兜底完成：已处理 {self.lead_reply_fallback_count} 位，私信成功 {self.lead_pm_sent_count} 位")
         return self.lead_reply_fallback_count
 
-    def _fallback_handle_one(self, text, ai_agent, video_title, keyword, do_dm, lead_pm_messages):
+    def _fallback_handle_one(self, text, zhineng_agent, video_title, keyword, do_dm, lead_pm_messages):
         """兜底单人处理：① 楼中楼回复 ② 头像强绑定后私信。返回是否完成回复阶段。"""
         node = _refind_comment_node_by_text(self.d, text)
         if node is None:
@@ -1062,7 +1062,7 @@ class ProcessCommentSectionAction(BaseAction):
             return False
 
         # ① 楼中楼回复（TimeoutError 上抛，由调用方熔断；其他异常不阻断后续私信）
-        reply = ai_agent.generate_lead_reply(text, video_title=video_title, keyword=keyword)
+        reply = zhineng_agent.generate_lead_reply(text, video_title=video_title, keyword=keyword)
         if reply:
             try:
                 self._send_comment_workflow(node, reply)
