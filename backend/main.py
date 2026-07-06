@@ -254,7 +254,7 @@ def _read_auth_file() -> dict:
         return {}
 
 
-def _write_auth_file(token: str, email: str, device_fingerprint: str = "") -> None:
+def _write_auth_file(token: str, email: str, device_fingerprint: str = "", user_id: int = 0) -> None:
     """登录/注册成功后写入 token（永久记住）。"""
     try:
         os.makedirs(os.path.dirname(AUTH_FILE_PATH), exist_ok=True)
@@ -262,6 +262,7 @@ def _write_auth_file(token: str, email: str, device_fingerprint: str = "") -> No
             "token": token,
             "email": email,
             "device_fingerprint": device_fingerprint,
+            "user_id": user_id,
             "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
         with open(AUTH_FILE_PATH, "w", encoding="utf-8") as f:
@@ -277,6 +278,16 @@ def _clear_auth_file() -> None:
             os.remove(AUTH_FILE_PATH)
     except Exception as exc:
         logging.warning(f"删除 auth.json 失败: {exc}")
+
+
+def _get_account_info() -> tuple[str, str]:
+    """从 auth.json 读取当前登录账号的 account_id 和 email。
+    返回 (account_id, account_email)，未登录时返回 ("", "")。"""
+    auth = _read_auth_file()
+    user_id = auth.get("user_id", 0)
+    email = auth.get("email", "")
+    account_id = str(user_id) if user_id else ""
+    return account_id, email
 
 
 def _account_request(path: str, method: str = "GET", json_body: dict = None, token: str = "", timeout: int = 20):
@@ -698,11 +709,14 @@ def _get_license_config_for_platform(platform: str) -> dict:
 
 def _verify_platform_license(platform: str, device_id: str = "") -> dict:
     license_config = _get_license_config_for_platform(platform)
+    account_id, account_email = _get_account_info()
     try:
         return verify_license(
             license_config.get("key", ""),
             license_config.get("server_url", DEFAULT_LICENSE_SERVER_URL),
             device_id=device_id,
+            account_id=account_id,
+            account_email=account_email,
         )
     except LicenseError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
@@ -829,9 +843,12 @@ def api_save_config(config: AppConfig, platform: str = "douyin"):
     """
     try:
         if (config.license_key or "").strip():
+            account_id, account_email = _get_account_info()
             verify_license(
                 config.license_key,
                 config.license_server_url or DEFAULT_LICENSE_SERVER_URL,
+                account_id=account_id,
+                account_email=account_email,
             )
 
         old_data = _load_yaml_file(DY_USER_CONFIG_PATH)
@@ -861,10 +878,13 @@ def api_save_config(config: AppConfig, platform: str = "douyin"):
 @app.post("/api/license/verify", summary="验证客户授权码")
 def api_verify_license(req: LicenseVerifyRequest):
     try:
+        account_id, account_email = _get_account_info()
         data = verify_license(
             req.license_key,
             req.license_server_url or DEFAULT_LICENSE_SERVER_URL,
             device_id=req.device_id,
+            account_id=account_id,
+            account_email=account_email,
         )
         return {
             "success": True,
@@ -875,6 +895,8 @@ def api_verify_license(req: LicenseVerifyRequest):
                 "balance_credits": data.get("balance_credits", 0),
                 "token_per_credit": data.get("token_per_credit", 1000),
                 "license_key_masked": mask_license_key(req.license_key),
+                "account_id": data.get("account_id", ""),
+                "account_mode": data.get("account_mode", False),
             },
         }
     except LicenseError as exc:
@@ -884,10 +906,13 @@ def api_verify_license(req: LicenseVerifyRequest):
 @app.post("/api/license/save", summary="验证并保存客户授权码")
 def api_save_license(req: LicenseVerifyRequest, platform: str = "douyin"):
     try:
+        account_id, account_email = _get_account_info()
         data = verify_license(
             req.license_key,
             req.license_server_url or DEFAULT_LICENSE_SERVER_URL,
             device_id=req.device_id,
+            account_id=account_id,
+            account_email=account_email,
         )
         _save_platform_license(platform, req.license_key, req.license_server_url or DEFAULT_LICENSE_SERVER_URL)
         return {
@@ -899,6 +924,8 @@ def api_save_license(req: LicenseVerifyRequest, platform: str = "douyin"):
                 "balance_credits": data.get("balance_credits", 0),
                 "token_per_credit": data.get("token_per_credit", 1000),
                 "license_key_masked": mask_license_key(req.license_key),
+                "account_id": data.get("account_id", ""),
+                "account_mode": data.get("account_mode", False),
             },
         }
     except LicenseError as exc:
@@ -915,9 +942,12 @@ def api_license_status(platform: str = "douyin"):
         license_key = license_config.get("key", "")
         if not license_key:
             return {"success": True, "data": {"has_license": False}}
+        account_id, account_email = _get_account_info()
         data = verify_license(
             license_key,
             license_config.get("server_url", DEFAULT_LICENSE_SERVER_URL),
+            account_id=account_id,
+            account_email=account_email,
         )
         return {
             "success": True,
@@ -928,6 +958,8 @@ def api_license_status(platform: str = "douyin"):
                 "token_per_credit": data.get("token_per_credit", 1000),
                 "license_key_masked": mask_license_key(license_key),
                 "status": data.get("status", ""),
+                "account_id": data.get("account_id", ""),
+                "account_mode": data.get("account_mode", False),
             },
         }
     except LicenseError as exc:
@@ -959,7 +991,7 @@ def api_auth_register(req: AuthRegisterRequest):
     email = user.get("email", "")
     user_id = user.get("id", 0)
     if token:
-        _write_auth_file(token, email, req.device_fingerprint)
+        _write_auth_file(token, email, req.device_fingerprint, user_id)
         # 写入设备绑定
         if req.device_fingerprint:
             _upsert_device_binding(
@@ -991,7 +1023,7 @@ def api_auth_login(req: AuthLoginRequest):
     email = user.get("email", "")
     user_id = user.get("id", 0)
     if token:
-        _write_auth_file(token, email, req.device_fingerprint)
+        _write_auth_file(token, email, req.device_fingerprint, user_id)
         # 防多端登录：踢掉同一账号在其他设备上的旧登录
         if req.device_fingerprint and user_id:
             _kick_other_devices(user_id, email, req.device_fingerprint)

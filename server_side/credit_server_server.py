@@ -44,7 +44,7 @@ ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
 TOKEN_PER_CREDIT = int(os.getenv("TOKEN_PER_CREDIT", "1000"))
 DEFAULT_LICENSE_CREDITS = float(os.getenv("DEFAULT_LICENSE_CREDITS", "100"))
 # 单个授权码最多绑定的机器数量，超出拒绝激活
-MAX_MACHINES_PER_LICENSE = int(os.getenv("MAX_MACHINES_PER_LICENSE", "3"))
+MAX_MACHINES_PER_LICENSE = int(os.getenv("MAX_MACHINES_PER_LICENSE", "1"))
 # 调用 智能 前要求的最低余额(credits)，余额不足直接拒绝，避免白调上游 LLM
 MIN_CREDITS_FOR_智能 = float(os.getenv("MIN_CREDITS_FOR_智能", "1.0"))
 # 支付宝配置（复用 lcjx.yun 的同一个应用）
@@ -183,6 +183,15 @@ def init_db():
             );
             CREATE INDEX IF NOT EXISTS idx_recharge_license_time ON recharge_orders(license_key, created_at);
             CREATE INDEX IF NOT EXISTS idx_recharge_status ON recharge_orders(status);
+            CREATE TABLE IF NOT EXISTS accounts (
+                account_id TEXT PRIMARY KEY,
+                email TEXT NOT NULL DEFAULT '',
+                balance_credits REAL NOT NULL DEFAULT 0,
+                spent_credits REAL NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_accounts_email ON accounts(email);
             """
         )
     # 启动即迁移：补列 + 把老 license 余额迁移到机器
@@ -213,6 +222,11 @@ def ensure_columns(conn: sqlite3.Connection):
     lic_cols = {row[1] for row in conn.execute("PRAGMA table_info(licenses)").fetchall()}
     if "migrated_to_machine" not in lic_cols:
         conn.execute("ALTER TABLE licenses ADD COLUMN migrated_to_machine INTEGER NOT NULL DEFAULT 0")
+    # 账号积分体系：授权码绑定账号
+    if "account_id" not in lic_cols:
+        conn.execute("ALTER TABLE licenses ADD COLUMN account_id TEXT NOT NULL DEFAULT ''")
+    if "bound_at" not in lic_cols:
+        conn.execute("ALTER TABLE licenses ADD COLUMN bound_at TEXT NOT NULL DEFAULT ''")
     # Bug#5 修复：license 余额迁移到机器的业务逻辑已移至 migrate_license_balance()，
     # 仅在 init_db 启动时执行。之前 ensure_columns 在 register_activation 里被调用，
     # 会抢先迁移 license 待分配余额到最活跃机器，导致新机器激活时迁移逻辑失效。
@@ -379,24 +393,39 @@ def spend_tokens(license_key: str, input_tokens: int, output_tokens: int, featur
     created_at = now_iso()
     with db() as conn:
         ensure_columns(conn)
+        # 查询授权码绑定的账号（新机制优先）
+        lic_row = conn.execute(
+            "SELECT account_id FROM licenses WHERE license_key=?", (license_key,)
+        ).fetchone()
+        bound_account_id = lic_row["account_id"] if lic_row and lic_row["account_id"] else ""
         if success:
-            # 机器级账户：从该机器的 balance_credits 扣减，WHERE 保证并发安全
-            cur = conn.execute(
-                """
-                UPDATE license_activations
-                SET balance_credits=balance_credits-?, spent_credits=spent_credits+?
-                WHERE license_key=? AND machine_id=? AND balance_credits>=?
-                """,
-                (spent_credits, spent_credits, license_key, machine_id, spent_credits),
-            )
-            if cur.rowcount == 0:
-                row = conn.execute(
-                    "SELECT balance_credits FROM license_activations WHERE license_key=? AND machine_id=?",
-                    (license_key, machine_id),
-                ).fetchone()
-                if not row:
-                    raise HTTPException(status_code=401, detail="invalid license/machine")
-                raise HTTPException(status_code=402, detail="insufficient credits")
+            if bound_account_id:
+                # 新机制：从 accounts 表扣费（账号级余额，跨设备通用）
+                cur = conn.execute(
+                    """UPDATE accounts SET balance_credits=balance_credits-?, spent_credits=spent_credits+?
+                       WHERE account_id=? AND balance_credits>=?""",
+                    (spent_credits, spent_credits, bound_account_id, spent_credits),
+                )
+                if cur.rowcount == 0:
+                    raise HTTPException(status_code=402, detail="insufficient credits")
+            else:
+                # 旧机制：从 license_activations 扣减（机器级账户）
+                cur = conn.execute(
+                    """
+                    UPDATE license_activations
+                    SET balance_credits=balance_credits-?, spent_credits=spent_credits+?
+                    WHERE license_key=? AND machine_id=? AND balance_credits>=?
+                    """,
+                    (spent_credits, spent_credits, license_key, machine_id, spent_credits),
+                )
+                if cur.rowcount == 0:
+                    row = conn.execute(
+                        "SELECT balance_credits FROM license_activations WHERE license_key=? AND machine_id=?",
+                        (license_key, machine_id),
+                    ).fetchone()
+                    if not row:
+                        raise HTTPException(status_code=401, detail="invalid license/machine")
+                    raise HTTPException(status_code=402, detail="insufficient credits")
             # 同步 license 汇总统计（仅记账，不再作为账户）
             conn.execute(
                 """
@@ -413,10 +442,17 @@ def spend_tokens(license_key: str, input_tokens: int, output_tokens: int, featur
                 "UPDATE licenses SET updated_at=? WHERE license_key=?",
                 (created_at, license_key),
             )
-        row = conn.execute(
-            "SELECT balance_credits FROM license_activations WHERE license_key=? AND machine_id=?",
-            (license_key, machine_id),
-        ).fetchone()
+        # 读取最新余额
+        if bound_account_id:
+            row = conn.execute(
+                "SELECT balance_credits FROM accounts WHERE account_id=?",
+                (bound_account_id,),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT balance_credits FROM license_activations WHERE license_key=? AND machine_id=?",
+                (license_key, machine_id),
+            ).fetchone()
         new_balance = row["balance_credits"] if row else 0.0
         conn.execute(
             """
@@ -434,17 +470,29 @@ def spend_tokens(license_key: str, input_tokens: int, output_tokens: int, featur
         "token_per_credit": TOKEN_PER_CREDIT,
         "machine_id": machine_id,
         "rate_multiplier": multiplier,
+        "account_id": bound_account_id,
     }
 
 
 def ensure_min_balance(license_key: str, required: float = MIN_CREDITS_FOR_智能, machine_id: str = "") -> None:
-    """F2: 调用 智能 前预检该机器余额，不足直接拒绝，避免白调上游 LLM 造成成本泄漏"""
+    """F2: 调用 智能 前预检余额，不足直接拒绝，避免白调上游 LLM 造成成本泄漏。
+    新机制检查 accounts 表，旧机制检查 license_activations 表。"""
     with db() as conn:
         ensure_columns(conn)
-        row = conn.execute(
-            "SELECT balance_credits FROM license_activations WHERE license_key=? AND machine_id=?",
-            (license_key, machine_id),
+        lic_row = conn.execute(
+            "SELECT account_id FROM licenses WHERE license_key=?", (license_key,)
         ).fetchone()
+        bound_account_id = lic_row["account_id"] if lic_row and lic_row["account_id"] else ""
+        if bound_account_id:
+            row = conn.execute(
+                "SELECT balance_credits FROM accounts WHERE account_id=?",
+                (bound_account_id,),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT balance_credits FROM license_activations WHERE license_key=? AND machine_id=?",
+                (license_key, machine_id),
+            ).fetchone()
     if not row:
         raise HTTPException(status_code=401, detail="invalid license/machine")
     if row["balance_credits"] < required:
@@ -498,6 +546,8 @@ class VerifyRequest(BaseModel):
     hostname_hash: str = ""
     os_name: str = ""
     app_version: str = ""
+    account_id: str = ""
+    account_email: str = ""
 
 
 class AIRequest(BaseModel):
@@ -507,6 +557,7 @@ class AIRequest(BaseModel):
     hostname_hash: str = ""
     os_name: str = ""
     app_version: str = ""
+    account_id: str = ""
     keyword: str = Field("", max_length=200)
     title: str = Field("", max_length=500)
     comment_text: str = Field("", max_length=1000)
@@ -596,22 +647,103 @@ def health():
 @app.post("/api/auth/verify")
 def verify_license(req: VerifyRequest, request: Request, lic: sqlite3.Row = Depends(require_license)):
     check_rate_limit(request, "verify", 60)
+    # 账号绑定：首次绑定写入 account_id，后续校验一致性
+    account_id = (req.account_id or "").strip()[:120]
+    account_email = (req.account_email or "").strip()[:200]
+    bound_account_id = lic["account_id"] if "account_id" in lic.keys() else ""
+    if account_id:
+        if not bound_account_id:
+            # 首次绑定：授权码绑定到当前登录账号（不可改）
+            ts = now_iso()
+            with db() as conn:
+                conn.execute(
+                    "UPDATE licenses SET account_id=?, bound_at=?, updated_at=? WHERE license_key=?",
+                    (account_id, ts, ts, lic["license_key"]),
+                )
+                # 创建或更新账号记录
+                conn.execute(
+                    """INSERT INTO accounts(account_id, email, balance_credits, created_at, updated_at)
+                       VALUES (?, ?, 0, ?, ?)
+                       ON CONFLICT(account_id) DO UPDATE SET email=excluded.email, updated_at=excluded.updated_at""",
+                    (account_id, account_email, ts, ts),
+                )
+            bound_account_id = account_id
+        elif bound_account_id != account_id:
+            raise HTTPException(
+                status_code=403,
+                detail="该授权码已绑定其他账号，请联系管理员解绑",
+            )
     machine_id = register_activation(lic["license_key"], req, request)
-    # 机器级账户：返回该机器的余额（而非 license 老账户），客户端 GUI 显示才正确
+    # 新旧并存：有 account_id 走账号余额，否则走设备余额（旧机制兼容）
     with db() as conn:
-        mrow = conn.execute(
-            "SELECT balance_credits FROM license_activations WHERE license_key=? AND machine_id=?",
-            (lic["license_key"], machine_id),
-        ).fetchone()
+        if bound_account_id:
+            arow = conn.execute(
+                "SELECT balance_credits FROM accounts WHERE account_id=?",
+                (bound_account_id,),
+            ).fetchone()
+            balance = arow["balance_credits"] if arow else 0.0
+            account_mode = True
+        else:
+            mrow = conn.execute(
+                "SELECT balance_credits FROM license_activations WHERE license_key=? AND machine_id=?",
+                (lic["license_key"], machine_id),
+            ).fetchone()
+            balance = mrow["balance_credits"] if mrow else 0.0
+            account_mode = False
     return {
         "success": True,
         "license_key": lic["license_key"],
         "customer_name": lic["customer_name"],
         "status": lic["status"],
-        "balance_credits": mrow["balance_credits"] if mrow else 0.0,
+        "balance_credits": balance,
         "token_per_credit": TOKEN_PER_CREDIT,
         "machine_id": machine_id,
+        "account_id": bound_account_id,
+        "account_mode": account_mode,
     }
+
+
+@app.get("/api/account/balance")
+def get_account_balance(account_id: str, lic: sqlite3.Row = Depends(require_license)):
+    """按 account_id 查询账号余额（需 license key 鉴权）。
+    用于客户端刷新余额，不需要带 machine_id。"""
+    if not account_id:
+        raise HTTPException(status_code=400, detail="account_id is required")
+    with db() as conn:
+        row = conn.execute(
+            "SELECT balance_credits, spent_credits, email FROM accounts WHERE account_id=?",
+            (account_id,),
+        ).fetchone()
+    if not row:
+        return {"success": True, "account_id": account_id, "balance_credits": 0.0, "spent_credits": 0.0, "email": ""}
+    return {"success": True, "account_id": account_id, "balance_credits": row["balance_credits"], "spent_credits": row["spent_credits"], "email": row["email"]}
+
+
+@app.post("/api/admin/licenses/{license_key}/unbind-account")
+def admin_unbind_account(license_key: str, request: Request, _: bool = Depends(require_admin)):
+    """管理员解绑授权码的账号绑定（解绑后授权码可重新绑定新账号）。"""
+    ip = client_ip(request)[:80]
+    ts = now_iso()
+    with db() as conn:
+        ensure_columns(conn)
+        row = conn.execute(
+            "SELECT account_id FROM licenses WHERE license_key=?", (license_key,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="license not found")
+        old_account = row["account_id"] if row["account_id"] else ""
+        if not old_account:
+            raise HTTPException(status_code=400, detail="该授权码未绑定账号")
+        conn.execute(
+            "UPDATE licenses SET account_id='', bound_at='', updated_at=? WHERE license_key=?",
+            (ts, license_key),
+        )
+        conn.execute(
+            """INSERT INTO admin_audit_logs(action, target_type, target_id, before, after, operator, operator_ip, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("unbind_account", "license", license_key, old_account, "", "admin", ip, ts),
+        )
+    return {"success": True, "license_key": license_key, "unbound_account_id": old_account}
 
 
 @app.post("/api/admin/licenses")
@@ -631,12 +763,27 @@ def admin_create_license(req: LicenseCreateRequest, _: bool = Depends(require_ad
 
 @app.post("/api/admin/licenses/{license_key}/recharge")
 def admin_recharge(license_key: str, req: RechargeRequest, _: bool = Depends(require_admin)):
-    """充值：加到该授权码下最活跃的机器余额（积分账户在机器层）。
-    若指定了 machine_id 查询参数则充到该机器。"""
+    """充值：新机制充到账号余额，旧机制充到最活跃机器。
+    若指定了 machine_id 查询参数则充到该机器（仅旧机制）。"""
     ts = now_iso()
     with db() as conn:
         ensure_columns(conn)
-        # 选目标机器：优先查询参数 ?machine_id=，否则最活跃的 active 机器
+        lic_row = conn.execute(
+            "SELECT account_id FROM licenses WHERE license_key=?", (license_key,)
+        ).fetchone()
+        bound_account_id = lic_row["account_id"] if lic_row and lic_row["account_id"] else ""
+        if bound_account_id:
+            # 新机制：充到账号余额
+            conn.execute(
+                "UPDATE accounts SET balance_credits=balance_credits+?, updated_at=? WHERE account_id=?",
+                (req.credits, ts, bound_account_id),
+            )
+            row = conn.execute(
+                "SELECT balance_credits FROM accounts WHERE account_id=?",
+                (bound_account_id,),
+            ).fetchone()
+            return {"success": True, "license_key": license_key, "account_id": bound_account_id, "balance_credits": row["balance_credits"] if row else 0.0}
+        # 旧机制：充到最活跃机器
         tgt = conn.execute(
             "SELECT machine_id FROM license_activations WHERE license_key=? AND status='active' ORDER BY verify_count DESC LIMIT 1",
             (license_key,),

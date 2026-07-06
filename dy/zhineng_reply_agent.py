@@ -194,6 +194,19 @@ class DYReplyAgent:
         self.config = config or {}
         self.zhineng_config = self.config.get("zhineng_reply", {})
         self.cloud_zhineng = CloudAIClient(self.zhineng_config, platform="douyin")
+        # 注入当前登录账号 ID，用于云端账号级扣费
+        try:
+            import os, json
+            _auth_dir = os.environ.get("APP_CONFIG_DIR") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config")
+            _auth_file = os.path.join(_auth_dir, "auth.json")
+            if os.path.exists(_auth_file):
+                with open(_auth_file, "r", encoding="utf-8") as f:
+                    _auth = json.load(f)
+                _uid = _auth.get("user_id", 0)
+                if _uid:
+                    self.cloud_zhineng.account_id = str(_uid)
+        except Exception:
+            pass
         # 预编译本地意向正则，避免每次调用重复编译；按长度降序、转义特殊字符。
         self._intent_pattern = self._build_intent_pattern(self._INTENT_KEYWORDS)
         self._custom_pattern = None

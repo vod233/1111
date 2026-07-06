@@ -93,16 +93,21 @@ def _parse_error(resp: requests.Response) -> str:
     return str(detail)
 
 
-def verify_license(license_key: str, server_url: str = DEFAULT_LICENSE_SERVER_URL, device_id: str = "") -> dict[str, Any]:
+def verify_license(license_key: str, server_url: str = DEFAULT_LICENSE_SERVER_URL, device_id: str = "", account_id: str = "", account_email: str = "") -> dict[str, Any]:
     key = (license_key or "").strip()
     if not key:
         raise LicenseError("请先填写授权码")
 
     url = f"{normalize_server_url(server_url)}/auth/verify"
+    payload = get_machine_payload(device_id)
+    if account_id:
+        payload["account_id"] = account_id
+    if account_email:
+        payload["account_email"] = account_email
     try:
         resp = requests.post(
             url,
-            json=get_machine_payload(device_id),
+            json=payload,
             headers={"Authorization": f"Bearer {key}"},
             timeout=REQUEST_TIMEOUT,
         )
@@ -135,6 +140,7 @@ class CloudAIClient:
             or DEFAULT_LICENSE_SERVER_URL
         )
         self.platform = platform
+        self.account_id = ""
 
     def enabled(self) -> bool:
         return bool(self.license_key)
@@ -147,6 +153,8 @@ class CloudAIClient:
         body = dict(payload)
         body.setdefault("platform", self.platform)
         body.update({k: v for k, v in get_machine_payload(body.get("device_id", "")).items() if k not in body or not body.get(k)})
+        if self.account_id:
+            body.setdefault("account_id", self.account_id)
         try:
             resp = requests.post(
                 url,

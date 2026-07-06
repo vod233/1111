@@ -97,8 +97,15 @@ class SettingsPage(BasePage):
         self.balance_sub_label.setStyleSheet(
             f"color: {c('text_secondary')}; background: transparent;"
         )
+        self.balance_type_label = QLabel("积分类型：--")
+        self.balance_type_label.setFont(font(11))
+        self.balance_type_label.setAlignment(Qt.AlignCenter)
+        self.balance_type_label.setStyleSheet(
+            f"color: {c('text_tertiary')}; background: transparent;"
+        )
         balance_center.addWidget(self.balance_label)
         balance_center.addWidget(self.balance_sub_label)
+        balance_center.addWidget(self.balance_type_label)
         layout_pc.addLayout(balance_center)
 
         # 按钮行：刷新余额 + 退出登录
@@ -153,6 +160,14 @@ class SettingsPage(BasePage):
             f"color: {c('text_tertiary')}; background: transparent;"
         )
         layout_license.addWidget(self.license_customer_label)
+
+        self.license_device_label = QLabel("")
+        self.license_device_label.setFont(font(12))
+        self.license_device_label.setStyleSheet(
+            f"color: {c('text_tertiary')}; background: transparent;"
+        )
+        self.license_device_label.setWordWrap(True)
+        layout_license.addWidget(self.license_device_label)
 
         self.content_layout.addWidget(card_license)
 
@@ -557,6 +572,19 @@ class SettingsPage(BasePage):
             self.balance_label.setStyleSheet(f"color: {color}; background: transparent;")
             self.license_info_label.setText(f"当前授权码：{info.get('license_key_masked', '--')}")
             self.license_customer_label.setText(f"客户：{info.get('customer_name', '--')}")
+            # 积分类型：账号积分 vs 设备积分（旧机制）
+            if info.get("account_mode"):
+                self.balance_type_label.setText("积分类型：账号积分（跨设备通用）")
+                self.balance_type_label.setStyleSheet(f"color: {c('context_color')}; background: transparent;")
+            else:
+                self.balance_type_label.setText("积分类型：设备积分（仅本机）")
+                self.balance_type_label.setStyleSheet(f"color: {c('text_tertiary')}; background: transparent;")
+            # 设备绑定状态
+            acct = info.get("account_id", "")
+            if acct:
+                self.license_device_label.setText(f"绑定账号：{acct}  |  设备限制：1台/授权码")
+            else:
+                self.license_device_label.setText("设备限制：1台/授权码（未绑定账号）")
         else:
             self.balance_label.setText("--")
             self.balance_sub_label.setText("≈ -- tokens")
@@ -565,6 +593,9 @@ class SettingsPage(BasePage):
             )
             self.license_info_label.setText("当前授权码：未配置")
             self.license_customer_label.setText("")
+            self.balance_type_label.setText("积分类型：--")
+            self.balance_type_label.setStyleSheet(f"color: {c('text_tertiary')}; background: transparent;")
+            self.license_device_label.setText("")
         self.refresh_balance_btn.setText("🔄 刷新余额")
         self.refresh_balance_btn.setEnabled(True)
 
