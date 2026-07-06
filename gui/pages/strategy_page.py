@@ -91,8 +91,8 @@ class StrategyPage(BasePage):
         temp_lay.addWidget(self.zhineng_temperature_value_label)
         form2.addRow(make_field_label("智能温度："), temp_widget)
 
-        # 最大输出 Token（step 8）
-        self.zhineng_max_tokens = make_spinbox(min_val=32, max_val=512, default=120)
+        # 最大输出 Token（step 8）—— 卡片2 整体隐藏，默认值固定 200
+        self.zhineng_max_tokens = make_spinbox(min_val=32, max_val=512, default=200)
         self.zhineng_max_tokens.setSingleStep(8)
         form2.addRow(make_field_label("最大输出 Token："), self.zhineng_max_tokens)
 
@@ -108,6 +108,9 @@ class StrategyPage(BasePage):
         l2.addLayout(btn_row2)
 
         row.addWidget(c2, 1)
+        # 卡片2（授权与模型参数）整体隐藏：控件保留以便 _collect_payload 正常收集，
+        # 最大输出 Token 默认 200 随 payload 保存；UI 不显示该卡片
+        c2.setVisible(False)
         self.content_layout.addLayout(row)
 
         # 底部保存按钮
