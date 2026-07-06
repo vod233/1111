@@ -7,6 +7,7 @@ import concurrent.futures
 import threading
 import time
 from functools import partial
+from typing import Optional
 
 import requests
 
@@ -29,7 +30,7 @@ from dy.logger_config import setup_logger, MEMORY_LOGS
 from wireless_connect import run_cmd, ADB_BIN
 from usb_connect import detect_usb_devices
 
-from backend.schemas import AppConfig, TaskStartRequest, TaskResponse, DeviceConnectRequest, DevicePairRequest, LicenseVerifyRequest, AuthRegisterRequest, AuthLoginRequest
+from backend.schemas import AppConfig, TaskStartRequest, TaskResponse, DeviceConnectRequest, DevicePairRequest, LicenseVerifyRequest, AuthRegisterRequest, AuthLoginRequest, DeviceHeartbeatRequest, DeviceStatusRequest
 from social_license import DEFAULT_LICENSE_SERVER_URL, LicenseError, mask_license_key, verify_license
 
 # 初始化全局日志
@@ -253,13 +254,14 @@ def _read_auth_file() -> dict:
         return {}
 
 
-def _write_auth_file(token: str, email: str) -> None:
+def _write_auth_file(token: str, email: str, device_fingerprint: str = "") -> None:
     """登录/注册成功后写入 token（永久记住）。"""
     try:
         os.makedirs(os.path.dirname(AUTH_FILE_PATH), exist_ok=True)
         payload = {
             "token": token,
             "email": email,
+            "device_fingerprint": device_fingerprint,
             "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
         with open(AUTH_FILE_PATH, "w", encoding="utf-8") as f:
@@ -301,6 +303,175 @@ def _account_request(path: str, method: str = "GET", json_body: dict = None, tok
         detail = data.get("detail") or data.get("message") or f"HTTP {resp.status_code}"
         return None, str(detail)
     return data, None
+
+
+# ======================== 设备绑定（防多端登录 + 设备锁死）========================
+import sqlite3 as _sqlite3
+import threading as _threading
+
+_DEVICE_DB_PATH = os.path.join(_AUTH_CONFIG_DIR, "device_bindings.db")
+_device_db_lock = _threading.Lock()
+
+
+def _init_device_db():
+    """初始化设备绑定数据库。"""
+    os.makedirs(os.path.dirname(_DEVICE_DB_PATH), exist_ok=True)
+    with _device_db_lock:
+        conn = _sqlite3.connect(_DEVICE_DB_PATH)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS device_bindings (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_fingerprint TEXT NOT NULL,
+                user_id         INTEGER NOT NULL,
+                email           TEXT NOT NULL,
+                token           TEXT NOT NULL,
+                hostname        TEXT DEFAULT '',
+                os_name         TEXT DEFAULT '',
+                mac_address     TEXT DEFAULT '',
+                status          TEXT DEFAULT 'active',
+                first_seen      TEXT NOT NULL,
+                last_seen       TEXT NOT NULL,
+                heartbeat_count INTEGER DEFAULT 0,
+                UNIQUE(device_fingerprint, user_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_device_fingerprint
+                ON device_bindings(device_fingerprint, status);
+            CREATE INDEX IF NOT EXISTS idx_device_token
+                ON device_bindings(token);
+            CREATE INDEX IF NOT EXISTS idx_device_user
+                ON device_bindings(user_id, status);
+        """)
+        conn.commit()
+        conn.close()
+
+
+def _check_device_binding(device_fingerprint: str, email: str) -> Optional[str]:
+    """检查设备绑定状态。返回 None 表示允许登录；返回错误信息字符串表示拒绝。"""
+    if not device_fingerprint:
+        return None  # 无指纹时不拦截（兼容旧客户端）
+    _init_device_db()
+    with _device_db_lock:
+        conn = _sqlite3.connect(_DEVICE_DB_PATH)
+        row = conn.execute(
+            "SELECT email FROM device_bindings WHERE device_fingerprint=? AND status='active'",
+            (device_fingerprint,),
+        ).fetchone()
+        conn.close()
+    if row and row[0] != email:
+        return f"该设备已绑定账号 {row[0]}，请先在该账号下退出登录后再切换账号"
+    return None
+
+
+def _kick_other_devices(user_id: int, email: str, current_fingerprint: str) -> int:
+    """踢掉同一账号在其他设备上的登录（吊销旧 token）。返回被踢设备数。"""
+    _init_device_db()
+    with _device_db_lock:
+        conn = _sqlite3.connect(_DEVICE_DB_PATH)
+        cur = conn.execute(
+            "UPDATE device_bindings SET status='kicked', last_seen=? "
+            "WHERE user_id=? AND status='active' AND device_fingerprint!=?",
+            (time.strftime("%Y-%m-%dT%H:%M:%S"), user_id, current_fingerprint),
+        )
+        kicked = cur.rowcount
+        conn.commit()
+        conn.close()
+    if kicked:
+        logging.info(f"账号 {email} 被踢掉 {kicked} 台其他设备")
+    return kicked
+
+
+def _upsert_device_binding(device_fingerprint: str, user_id: int, email: str,
+                           token: str, hostname: str = "", os_name: str = "",
+                           mac_address: str = "") -> None:
+    """写入或更新设备绑定记录。"""
+    if not device_fingerprint:
+        return
+    _init_device_db()
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S")
+    with _device_db_lock:
+        conn = _sqlite3.connect(_DEVICE_DB_PATH)
+        conn.execute(
+            """INSERT INTO device_bindings
+               (device_fingerprint, user_id, email, token, hostname, os_name, mac_address,
+                status, first_seen, last_seen, heartbeat_count)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, 1)
+               ON CONFLICT(device_fingerprint, user_id) DO UPDATE SET
+               token=excluded.token, email=excluded.email, hostname=excluded.hostname,
+               os_name=excluded.os_name, mac_address=excluded.mac_address,
+               status='active', last_seen=excluded.last_seen,
+               heartbeat_count=device_bindings.heartbeat_count+1""",
+            (device_fingerprint, user_id, email, token, hostname, os_name, mac_address, ts, ts),
+        )
+        conn.commit()
+        conn.close()
+
+
+def _verify_device_heartbeat(token: str, device_fingerprint: str) -> dict:
+    """心跳校验：返回 {valid, kicked, message}。"""
+    _init_device_db()
+    with _device_db_lock:
+        conn = _sqlite3.connect(_DEVICE_DB_PATH)
+        row = conn.execute(
+            "SELECT status, email FROM device_bindings WHERE token=? AND device_fingerprint=?",
+            (token, device_fingerprint),
+        ).fetchone()
+        if not row:
+            conn.close()
+            return {"valid": False, "kicked": False, "message": "设备未绑定或Token无效"}
+        if row[0] == "kicked":
+            conn.close()
+            return {"valid": False, "kicked": True, "message": f"账号 {row[1]} 已在其他设备登录，当前设备已被强制下线"}
+        if row[0] != "active":
+            conn.close()
+            return {"valid": False, "kicked": False, "message": "设备绑定状态异常"}
+        # 更新心跳时间
+        ts = time.strftime("%Y-%m-%dT%H:%M:%S")
+        conn.execute(
+            "UPDATE device_bindings SET last_seen=?, heartbeat_count=heartbeat_count+1 WHERE token=?",
+            (ts, token),
+        )
+        conn.commit()
+        conn.close()
+    return {"valid": True, "kicked": False, "message": "ok"}
+
+
+def _get_device_status(device_fingerprint: str) -> dict:
+    """获取设备激活状态。"""
+    _init_device_db()
+    with _device_db_lock:
+        conn = _sqlite3.connect(_DEVICE_DB_PATH)
+        row = conn.execute(
+            "SELECT email, hostname, os_name, status, first_seen, last_seen "
+            "FROM device_bindings WHERE device_fingerprint=? AND status='active' "
+            "ORDER BY last_seen DESC LIMIT 1",
+            (device_fingerprint,),
+        ).fetchone()
+        conn.close()
+    if row:
+        return {
+            "bound": True,
+            "email": row[0],
+            "hostname": row[1],
+            "os_name": row[2],
+            "status": row[3],
+            "first_seen": row[4],
+            "last_seen": row[5],
+        }
+    return {"bound": False, "email": "", "status": "unbound"}
+
+
+def _clear_device_binding(token: str) -> None:
+    """退出登录时清除设备绑定中的 token。"""
+    _init_device_db()
+    with _device_db_lock:
+        conn = _sqlite3.connect(_DEVICE_DB_PATH)
+        conn.execute(
+            "UPDATE device_bindings SET token='', status='logged_out', last_seen=? WHERE token=?",
+            (time.strftime("%Y-%m-%dT%H:%M:%S"), token),
+        )
+        conn.commit()
+        conn.close()
 
 
 def _load_yaml_file(path):
@@ -768,7 +939,14 @@ def api_license_status(platform: str = "douyin"):
 # ----------------- 接口: 账号登录 -----------------
 @app.post("/api/auth/register", summary="邮箱注册账号")
 def api_auth_register(req: AuthRegisterRequest):
-    """注册新账号（邮箱+密码，无验证码），成功后自动登录并写入本地 token。"""
+    """注册新账号（邮箱+密码，无验证码），成功后自动登录并写入本地 token。
+    支持设备指纹绑定，防止设备被多账号复用。
+    """
+    # 设备绑定检查：一台设备只允许绑定一个账号
+    if req.device_fingerprint:
+        err = _check_device_binding(req.device_fingerprint, req.email)
+        if err:
+            return {"success": False, "message": err, "data": {}}
     data, err = _account_request("/auth/register", method="POST", json_body={
         "email": req.email,
         "password": req.password,
@@ -779,14 +957,28 @@ def api_auth_register(req: AuthRegisterRequest):
     token = payload.get("token", "")
     user = payload.get("user") or {}
     email = user.get("email", "")
+    user_id = user.get("id", 0)
     if token:
-        _write_auth_file(token, email)
+        _write_auth_file(token, email, req.device_fingerprint)
+        # 写入设备绑定
+        if req.device_fingerprint:
+            _upsert_device_binding(
+                req.device_fingerprint, user_id, email, token,
+                req.hostname, req.os_name, req.mac_address,
+            )
     return {"success": True, "message": data.get("message", "注册成功"), "data": payload}
 
 
 @app.post("/api/auth/login", summary="邮箱登录账号")
 def api_auth_login(req: AuthLoginRequest):
-    """登录账号，成功后写入本地 token（永久记住）。"""
+    """登录账号，成功后写入本地 token（永久记住）。
+    集成设备绑定检查：一台设备只允许一个账号，一个账号踢掉其他端。
+    """
+    # 设备绑定检查：一台设备只允许绑定一个账号
+    if req.device_fingerprint:
+        err = _check_device_binding(req.device_fingerprint, req.email)
+        if err:
+            return {"success": False, "message": err, "data": {}}
     data, err = _account_request("/auth/login", method="POST", json_body={
         "email": req.email,
         "password": req.password,
@@ -797,8 +989,16 @@ def api_auth_login(req: AuthLoginRequest):
     token = payload.get("token", "")
     user = payload.get("user") or {}
     email = user.get("email", "")
+    user_id = user.get("id", 0)
     if token:
-        _write_auth_file(token, email)
+        _write_auth_file(token, email, req.device_fingerprint)
+        # 防多端登录：踢掉同一账号在其他设备上的旧登录
+        if req.device_fingerprint and user_id:
+            _kick_other_devices(user_id, email, req.device_fingerprint)
+            _upsert_device_binding(
+                req.device_fingerprint, user_id, email, token,
+                req.hostname, req.os_name, req.mac_address,
+            )
     return {"success": True, "message": data.get("message", "登录成功"), "data": payload}
 
 
@@ -829,13 +1029,46 @@ def api_auth_check():
 
 @app.post("/api/auth/logout", summary="退出登录")
 def api_auth_logout():
-    """调云端 /auth/logout 吊销 token，并删除本地 auth.json。"""
+    """调云端 /auth/logout 吊销 token，并删除本地 auth.json 及设备绑定。"""
     auth = _read_auth_file()
     token = auth.get("token", "")
     if token:
         _account_request("/auth/logout", method="POST", token=token)
+        # 清除设备绑定中的 token
+        _clear_device_binding(token)
     _clear_auth_file()
     return {"success": True, "message": "已退出登录"}
+
+
+# ----------------- 接口: 设备心跳与状态 -----------------
+@app.post("/api/auth/heartbeat", summary="设备心跳保活")
+def api_device_heartbeat(req: DeviceHeartbeatRequest):
+    """客户端每 30 秒发送心跳，后端校验 token 是否被其他端踢掉。
+    若被踢掉，返回 kicked=True 让客户端强制退出到登录页。
+    """
+    token = req.token
+    if not token:
+        # 尝试从 auth.json 读取
+        auth = _read_auth_file()
+        token = auth.get("token", "")
+    if not token:
+        return {"success": False, "valid": False, "kicked": False, "message": "未登录"}
+    result = _verify_device_heartbeat(token, req.device_fingerprint)
+    return {"success": result["valid"], **result}
+
+
+@app.post("/api/auth/device-status", summary="查询设备激活状态")
+def api_device_status(req: DeviceStatusRequest):
+    """查询当前设备的绑定状态（供个人中心展示）。"""
+    fingerprint = req.device_fingerprint
+    if not fingerprint:
+        auth = _read_auth_file()
+        # 尝试从持久化的 auth 里取
+        fingerprint = auth.get("device_fingerprint", "")
+    if not fingerprint:
+        return {"success": True, "data": {"bound": False, "status": "unknown"}}
+    status = _get_device_status(fingerprint)
+    return {"success": True, "data": status}
 
 
 # ----------------- 接口: 任务控制 -----------------

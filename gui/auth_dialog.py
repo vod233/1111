@@ -2,6 +2,7 @@
 
 启动应用时弹出，未登录则不允许进入主面板。
 登录态通过 config/auth.json 持久化，已登录下次自动跳过。
+集成设备指纹绑定，实现一台设备一个账号的硬约束。
 """
 import os
 import requests
@@ -14,7 +15,6 @@ from PySide6.QtWidgets import (
 )
 
 # 后端 API 地址（与 launcher 一致，由环境变量覆盖）
-# 问题4修复：默认端口由 8300 改为 8000，与 common.py 和 backend/main.py 实际监听端口一致
 API_BASE_URL = os.environ.get("APP_API_URL", "http://127.0.0.1:8000/api")
 
 
@@ -37,7 +37,6 @@ class _AuthWorker(QThread):
         self.path = path
         self.json_body = json_body or {}
         self.token = token
-        # 连接到 QThread 内置 finished 信号（run() 返回后自动发射），用于清理
         self.finished.connect(self._on_finished_cleanup)
         self._alive_workers.add(self)
 
@@ -86,29 +85,38 @@ class LoginDialog(QDialog):
 
     @staticmethod
     def _title_font():
-        """获取标题字体：Microsoft YaHei UI（Windows 系统自带，合法商用）。"""
         f = QFont("Microsoft YaHei UI", 18)
         f.setBold(True)
         return f
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._worker = None  # 防止被 GC
+        self._worker = None
         self._email = ""
+        self._device_fingerprint = ""
         self._build_ui()
         self._apply_styles()
+        # 采集硬件指纹
+        self._collect_device_fingerprint()
+
+    def _collect_device_fingerprint(self):
+        """采集当前设备的硬件指纹（后台线程，不阻塞 UI）。"""
+        try:
+            from gui.core.device_fingerprint import get_cached_device_info
+            info = get_cached_device_info()
+            self._device_fingerprint = info.get("device_fingerprint", "")
+        except Exception:
+            self._device_fingerprint = ""
 
     # ---------- UI 构建 ----------
     def _build_ui(self):
-        self.setWindowTitle("抖音智能群控 · 账号登录")
+        self.setWindowTitle("千伴AI员工 · 账号登录")
         self.setFixedSize(440, 540)
 
-        # 外层容器（背景色）
         outer = QWidget(self)
         outer.setGeometry(0, 0, 440, 540)
         outer.setStyleSheet(f"background-color: {self.THEME['bg']};")
 
-        # 卡片容器
         card = QFrame(outer)
         card.setGeometry(50, 50, 340, 440)
         card.setStyleSheet(
@@ -117,13 +125,11 @@ class LoginDialog(QDialog):
             f"border-radius: 12px;"
         )
 
-        # 主布局
         layout = QVBoxLayout(card)
         layout.setContentsMargins(30, 30, 30, 30)
         layout.setSpacing(12)
 
-        # 标题
-        title = QLabel("抖音智能群控")
+        title = QLabel("千伴AI员工")
         title.setAlignment(Qt.AlignCenter)
         title.setFont(self._title_font())
         title.setStyleSheet(f"color: {self.THEME['text']}; border: none; background: transparent;")
@@ -139,14 +145,12 @@ class LoginDialog(QDialog):
 
         layout.addSpacing(8)
 
-        # tab：登录 / 注册
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet(self._tab_style())
         self.tabs.addTab(self._build_login_tab(), "登录")
         self.tabs.addTab(self._build_register_tab(), "注册")
         layout.addWidget(self.tabs, 1)
 
-        # 底部提示
         foot = QLabel("账号仅用于登录门禁，启动任务仍需授权码")
         foot.setAlignment(Qt.AlignCenter)
         foot.setStyleSheet(
@@ -155,7 +159,6 @@ class LoginDialog(QDialog):
         )
         layout.addWidget(foot)
 
-        # 错误提示标签（默认隐藏）
         self.err_label = QLabel("")
         self.err_label.setWordWrap(True)
         self.err_label.setAlignment(Qt.AlignCenter)
@@ -281,6 +284,20 @@ class LoginDialog(QDialog):
         if loading:
             self.err_label.hide()
 
+    def _get_device_payload(self) -> dict:
+        """获取设备信息载荷（用于登录/注册时发送给后端）。"""
+        try:
+            from gui.core.device_fingerprint import get_cached_device_info
+            info = get_cached_device_info()
+            return {
+                "device_fingerprint": info.get("device_fingerprint", ""),
+                "hostname": info.get("hostname", ""),
+                "os_name": info.get("os_name", ""),
+                "mac_address": info.get("mac_address", ""),
+            }
+        except Exception:
+            return {}
+
     def _on_login(self):
         email = self.login_email.text().strip()
         password = self.login_password.text()
@@ -288,7 +305,8 @@ class LoginDialog(QDialog):
             self._show_error("请填写邮箱和密码")
             return
         self._set_loading(True)
-        self._worker = _AuthWorker("POST", "/auth/login", {"email": email, "password": password})
+        body = {"email": email, "password": password, **self._get_device_payload()}
+        self._worker = _AuthWorker("POST", "/auth/login", body)
         self._worker.result_ready.connect(self._on_login_done)
         self._worker.start()
 
@@ -314,7 +332,8 @@ class LoginDialog(QDialog):
             self._show_error("两次输入的密码不一致")
             return
         self._set_loading(True)
-        self._worker = _AuthWorker("POST", "/auth/register", {"email": email, "password": password})
+        body = {"email": email, "password": password, **self._get_device_payload()}
+        self._worker = _AuthWorker("POST", "/auth/register", body)
         self._worker.result_ready.connect(self._on_register_done)
         self._worker.start()
 
@@ -347,11 +366,9 @@ def require_login(parent=None) -> tuple[bool, str]:
     """启动时调用。返回 (是否已登录, 邮箱)。
     若本地 auth.json 有效则直接通过；否则弹出登录对话框。
     """
-    # QDialog.exec() 必须依赖已存在的 QApplication，否则会 segfault 静默退出
     import sys as _sys
     app = QApplication.instance() or QApplication(_sys.argv)
 
-    # 设置全局默认字体
     try:
         from gui.pages.common import font
         app.setFont(font(9))
@@ -359,7 +376,6 @@ def require_login(parent=None) -> tuple[bool, str]:
         pass
 
     if check_logged_in():
-        # 取一下邮箱用于显示
         try:
             resp = requests.get(f"{API_BASE_URL}/auth/check", timeout=10)
             data = resp.json().get("data") or {}

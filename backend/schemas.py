@@ -140,11 +140,28 @@ class AuthRegisterRequest(BaseModel):
     """账号注册请求"""
     email: str
     password: str
+    device_fingerprint: str = ""
+    hostname: str = ""
+    os_name: str = ""
+    mac_address: str = ""
 
 class AuthLoginRequest(BaseModel):
     """账号登录请求"""
     email: str
     password: str
+    device_fingerprint: str = ""
+    hostname: str = ""
+    os_name: str = ""
+    mac_address: str = ""
+
+class DeviceHeartbeatRequest(BaseModel):
+    """设备心跳请求"""
+    token: str = ""
+    device_fingerprint: str = ""
+
+class DeviceStatusRequest(BaseModel):
+    """设备状态查询"""
+    device_fingerprint: str = ""
 
 class TaskResponse(BaseModel):
     """通用的响应格式"""

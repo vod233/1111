@@ -24,10 +24,6 @@ from mode1 import Mode1Handler
 from mode2 import Mode2Handler
 # 模式3：自定义评论截流（独立文件夹存放，复用模式2 上游链路）
 from mode3 import Mode3Handler
-# 模式4：搜索→视频→作者主页→粉丝数判断→私信（模式三前半 + 模式一后半）
-from mode4 import Mode4Handler
-# 模式5：智能深度挖掘客户（智能评论 + 智能意向识别 + 楼中楼回复 + 同步私信）
-from mode5 import Mode5Handler
 
 logger = logging.getLogger(__name__)
 
@@ -534,69 +530,10 @@ class TikTokTaskFlow:
         elif result.get("skipped"):
             logger.info(f"模式2 跳过：{result.get('skip_reason', '未知原因')}")
 
-    def _pipeline_mode5_zhineng_mining(self, video_id, video_title, video_started_at):
-        """模式5：智能深度挖掘客户 — 智能评论 + 智能意向识别 + 楼中楼回复 + 同步私信。
-
-        完整链路委托给 Mode5Handler.execute：
-            1. 复用 OpenCommentSectionAction 打开评论区（模式2/3 成熟链路）
-            2. 智能生成并发送主评论（reply_agent.generate_reply）
-            3. 滚动审查大循环（智能意向识别 + 双天花板控制）
-            4. 识别到意向客户 → 楼中楼智能回复 + 同步发送私信
-            5. 关闭评论区面板（无损回弹至视频页）
-        返回后由 _video_loop 触发 SwipeNextVideoAction 完成下滑切换。
-        """
-        # 显式启用模式5：business_mode=5 时隐含启用智能深度挖掘链路
-        business_mode = self.config.get('interaction', {}).get('business_mode')
-        if business_mode == 5:
-            logger.info("business_mode=5 隐含启用智能深度挖掘客户链路")
-
-        # 执行前必须确认在视频页
-        self._check_stop()
-        if not self._recover_to_video_page("模式5-执行前"):
-            logger.warning("模式5 执行前无法确认视频页，跳过")
-            self.db.update_video_detail(video_id, action_event={
-                "t": _now_str(), "phase": "M5.0", "msg": "跳过(不在视频页)"
-            })
-            return
-
-        # 委托给 Mode5Handler 执行完整链路
-        handler = Mode5Handler(task_flow=self)
-        try:
-            result = handler.execute(
-                video_id=video_id,
-                video_title=video_title,
-                video_started_at=video_started_at,
-            )
-        except InterruptedError:
-            raise
-        except Exception as exc:
-            logger.error(f"模式5 执行异常: {exc}")
-            result = {
-                "main_comment_sent": False,
-                "floor_reply_sent": 0,
-                "pm_sent": 0,
-                "intent_users": 0,
-                "scanned_count": 0,
-                "recovered": False,
-            }
-
-        # 记录执行结果到 DB（汇总日志）
-        floor_count = int(result.get("floor_reply_sent", 0))
-        pm_count = int(result.get("pm_sent", 0))
-        intent_count = int(result.get("intent_users", 0))
-        scanned = int(result.get("scanned_count", 0))
-        main_sent = bool(result.get("main_comment_sent", False))
-        if floor_count > 0 or pm_count > 0 or main_sent:
-            logger.info(f"模式5 汇总：主评={'成功' if main_sent else '失败'}"
-                        f"，意向识别 [{scanned}]，命中意向 ×{intent_count}"
-                        f"，楼中楼回复 ×{floor_count}，私信 ×{pm_count}")
-
     def _recover_after_pipeline(self, mode, reason):
         """按模式语义恢复页面状态。失败则重置并重进视频流。"""
         mode_label = {1: "作者私信流", 2: "评论区截流",
-                      3: "自定义评论截流",
-                      4: "搜索→作者主页→私信",
-                      5: "智能深度挖掘客户"}.get(mode, f"模式{mode}")
+                      3: "自定义评论截流"}.get(mode, f"模式{mode}")
         logger.info(f"恢复页面[{mode_label}]：{reason}")
         recovered = self._recover_to_video_page(f"{mode_label}-{reason}", max_back=5)
         if not recovered:
@@ -664,59 +601,6 @@ class TikTokTaskFlow:
             # 楼中楼回复已逐条 update_interaction('comment')，此处仅做汇总日志
             logger.info(f"模式3 汇总：主评={'成功' if main_sent else '失败'}"
                         f"，楼中楼回复 ×{floor_count}，意向客户 ×{intent_count}")
-
-    def _pipeline_mode4_author_dm(self, video_id, video_title, video_started_at):
-        """模式4：搜索→视频→作者主页→粉丝数判断→私信（模式三前半 + 模式一后半）。
-
-        阶段一（参考模式三前半部分）：搜索关键词 → 应用筛选 → 进入第一个视频
-        该段由 _video_loop 复用模式三上游链路完成，本方法接管视频就绪后的逻辑。
-
-        阶段二（借鉴模式一后半部分）：右滑进作者主页 → 取粉丝数 → 按私信粉丝数
-        阈值判断 → 私信/跳过 → 返回视频页。完整链路委托给 Mode4Handler.execute：
-            1. 首页流逃逸检测（严格版）
-            2. 视频页就绪确认
-            3. 单视频硬超时熔断
-            4. 功能开关校验（business_mode=4 隐式启用）
-            5. 限额 / 概率决策
-            6. 临时注入 mode4_pm_followers_threshold 阈值
-            7. 执行关注 + 私信（复用 FollowAuthorAction，由 _run_feature_safely 包裹）
-            8. 解析执行结果并落库
-        返回后由 _video_loop 触发 SwipeNextVideoAction 完成下滑切换。
-        """
-        # 显式启用模式4：business_mode=4 时隐含启用作者关注/私信
-        business_mode = self.config.get('interaction', {}).get('business_mode')
-        if business_mode == 4:
-            logger.info("business_mode=4 隐含启用模式4 链路（模式三前半+模式一后半）")
-
-        # 委托给 Mode4Handler 执行完整链路
-        handler = Mode4Handler(task_flow=self)
-        try:
-            result = handler.execute(
-                video_id=video_id,
-                video_title=video_title,
-                video_started_at=video_started_at,
-            )
-        except InterruptedError:
-            raise
-        except Exception as exc:
-            logger.error(f"模式4 执行异常: {exc}")
-            result = {
-                "followed": False,
-                "private_message_sent": False,
-                "follower_count": "",
-                "skipped": False,
-                "skip_reason": f"异常: {exc}",
-            }
-
-        # 记录执行结果到 DB（汇总日志）
-        followed = bool(result.get("followed", False))
-        pm_sent = bool(result.get("private_message_sent", False))
-        if followed or pm_sent:
-            logger.info(f"模式4 汇总：关注={'成功' if followed else '未成功'}"
-                        f"，私信={'成功' if pm_sent else '未发送'}"
-                        f"{('，粉丝数=' + result.get('follower_count', '')) if result.get('follower_count') else ''}")
-        elif result.get("skipped"):
-            logger.info(f"模式4 跳过：{result.get('skip_reason', '未知原因')}")
 
     def start(self):
         """开始执行完整的采集与互动任务"""
@@ -1194,17 +1078,6 @@ class TikTokTaskFlow:
                         # 上游"搜索→视频"链路由 _video_loop 复用，handler 仅接管评论区内的逻辑
                         self._pipeline_mode3_custom_comment(video_id, video_title, video_started_at)
                         pipeline_ok = self._recover_after_pipeline(3, "自定义评论截流结束")
-                    elif mode == 4:
-                        # 模式4：搜索→视频→作者主页→粉丝数判断→私信
-                        # 阶段一（参考模式三前半）上游链路由 _video_loop 复用，
-                        # 阶段二（借鉴模式一后半）右滑进主页+粉丝数判断+私信由 handler 接管
-                        self._pipeline_mode4_author_dm(video_id, video_title, video_started_at)
-                        pipeline_ok = self._recover_after_pipeline(4, "搜索→作者主页→私信结束")
-                    elif mode == 5:
-                        # 模式5：智能深度挖掘客户（智能评论+智能意向识别+楼中楼回复+同步私信）
-                        # 上游"搜索→视频"链路由 _video_loop 复用，handler 仅接管评论区内的逻辑
-                        self._pipeline_mode5_zhineng_mining(video_id, video_title, video_started_at)
-                        pipeline_ok = self._recover_after_pipeline(5, "智能深度挖掘客户结束")
                     else:
                         logger.info("模式0：仅执行全局点赞，无额外互动")
 

@@ -104,7 +104,7 @@ class SetupMainWindow:
             "btn_icon": "icon_more_options.svg",
             "btn_id": "btn_strategy",
             "btn_text": "智能员工工作调整台",
-            "btn_tooltip": "智能截流获客策略与模型参数",
+            "btn_tooltip": "智能获客策略与模型参数",
             "show_top": True,
             "is_active": False
         },

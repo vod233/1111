@@ -1,4 +1,4 @@
-"""智能截流获客策略页：设置评论识别范围、智能自动回复、授权与模型参数。"""
+"""智能获客策略页：设置评论识别范围、智能自动回复、授权与模型参数。"""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QFormLayout, QWidget
 
@@ -11,11 +11,11 @@ from .common import (
 
 
 class StrategyPage(BasePage):
-    """智能截流获客策略页。"""
+    """智能获客策略页。"""
 
     def __init__(self, parent=None):
         super().__init__(
-            title="智能截流获客策略",
+            title="智能获客策略",
             subtitle="设置评论识别范围、智能自动回复、授权与模型生成参数。",
             parent=parent,
         )
@@ -29,8 +29,8 @@ class StrategyPage(BasePage):
         row = QHBoxLayout()
         row.setSpacing(16)
 
-        # ====== 卡片1：评论截流范围 ======
-        c1, l1 = make_card_frame("评论截流范围")
+        # ====== 卡片1：评论获客范围 ======
+        c1, l1 = make_card_frame("评论获客范围")
         form1 = QFormLayout()
         form1.setSpacing(12)
         form1.setLabelAlignment(Qt.AlignRight)
@@ -45,8 +45,8 @@ class StrategyPage(BasePage):
         form1.addRow(make_field_label("评论区最大向下滑动次数："),
                      self.max_comment_swipes)
 
-        # 启用 智能自动回复与截流
-        self.zhineng_enabled = make_checkbox("启用 智能自动回复与截流", checked=True)
+        # 启用 智能自动回复与获客
+        self.zhineng_enabled = make_checkbox("启用 智能自动回复与获客", checked=True)
         form1.addRow(self.zhineng_enabled)
 
         l1.addLayout(form1)
@@ -150,7 +150,7 @@ class StrategyPage(BasePage):
         cfg = data.get("config", {}) or {}
         self._config = cfg
 
-        # 评论截流范围
+        # 评论获客范围
         if "max_zhineng_comment_reviews" in cfg:
             try:
                 self.max_zhineng_comment_reviews.setValue(int(cfg["max_zhineng_comment_reviews"]))
